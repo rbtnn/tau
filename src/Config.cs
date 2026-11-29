@@ -32,6 +32,11 @@ namespace Tau
         public string SecretKey;           // API キー
         public string Model;               // 使用するモデル名
 
+        // 音声の文字起こし(audio2text)。
+        // audioApiUrl が空なら llmApiUrl から /audio/transcriptions を組み立てる。
+        public string AudioApiUrl;
+        public string AudioModel;          // whisper-1 など
+
         public bool AllowTools;            // ツール実行を許可するか
         public bool EmitReasoning;         // 思考(reasoning)を表示するか
         public int MaxToolsPerTurn;        // 1 ターンで実行するツールの上限
@@ -67,6 +72,9 @@ namespace Tau
             UseSystemProxy = Env("LLM_USE_SYSTEM_PROXY", "1") == "1";
 
             Model = Env("LLM_MODEL", "gpt-4o-mini");
+
+            AudioApiUrl = Env("TAU_AUDIO_API_URL", "");
+            AudioModel = Env("TAU_AUDIO_MODEL", "whisper-1");
             EmitReasoning = Env("LLM_EMIT_REASONING", "1") == "1";
             AllowTools = Env("ALLOW_TOOLS", "1") == "1";
             MaxToolsPerTurn = SafeInt(Env("MAX_TOOLS_PER_TURN", "16"), 16);
@@ -234,6 +242,8 @@ namespace Tau
 
             if (Has(m, "llmApiUrl")) ApiBaseUrl = Json.AsString(Get(m, "llmApiUrl"));
             if (Has(m, "llmApiKey")) SecretKey = Json.AsString(Get(m, "llmApiKey"));
+            if (Has(m, "audioApiUrl")) AudioApiUrl = Json.AsString(Get(m, "audioApiUrl"));
+            if (Has(m, "audioModel")) AudioModel = Json.AsString(Get(m, "audioModel"));
             if (Has(m, "model")) Model = Json.AsString(Get(m, "model"));
             if (Has(m, "allowTools")) AllowTools = AsBool(Get(m, "allowTools"));
             if (Has(m, "emitReasoning")) EmitReasoning = AsBool(Get(m, "emitReasoning"));
@@ -257,6 +267,8 @@ namespace Tau
             Dictionary<string, object> m = new();
             m["llmApiUrl"] = ApiBaseUrl;
             m["llmApiKey"] = SecretKey;
+            m["audioApiUrl"] = AudioApiUrl;
+            m["audioModel"] = AudioModel;
             m["model"] = Model;
             m["allowTools"] = AllowTools;
             m["emitReasoning"] = EmitReasoning;

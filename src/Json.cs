@@ -211,5 +211,20 @@ namespace Tau
                 return (int)dv;
             return 0;
         }
+
+        // 数値を double として読む。秒数(1.25 など)に使う。
+        public static double AsDouble(object o)
+        {
+            if (o == null) return 0;
+            if (o is double d) return d;
+            if (o is int i) return i;
+            if (o is long l) return l;
+            if (o is bool b) return b ? 1 : 0;
+
+            string t = AsString(o).Trim();
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                return v;
+            return 0;
+        }
     }
 }

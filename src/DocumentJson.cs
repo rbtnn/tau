@@ -6,6 +6,7 @@
 //  ここだけを各 exe が共有する(Reader 本体は tau だけが持つ)。
 // ---------------------------------------------------------------------------
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace Tau
@@ -19,6 +20,19 @@ namespace Tau
             public string Error;     // 失敗した理由
             public string Describe;  // 構造の説明(切り分け用)
             public int Pages;        // PDF のページ数(分からなければ 0)
+
+            // 音声(audio2text)
+            public double DurationSeconds;   // 長さ(分からなければ 0)
+            public string Language;          // 判定された言語
+            public List<Segment> Segments;   // 時刻付きの区間(あれば)
+        }
+
+        // 音声の 1 区間(字幕のもとになる)。
+        public class Segment
+        {
+            public double Start;     // 開始(秒)
+            public double End;       // 終了(秒)
+            public string Text;
         }
 
         // tau の補助ツールが返していた JSON と同じ形にする。
@@ -30,11 +44,34 @@ namespace Tau
 
             if (kind == "pdf") sb.Append(",\"pages\":").Append(r.Pages);
 
+            if (kind == "audio")
+            {
+                if (r.DurationSeconds > 0)
+                    sb.Append(",\"duration\":").Append(Number(r.DurationSeconds));
+                if (!string.IsNullOrEmpty(r.Language))
+                    sb.Append(",\"language\":").Append(JsonString(r.Language));
+            }
+
             if (r.Text != null)
             {
                 sb.Append(",\"length\":").Append(r.Text.Length);
                 if (kind == "excel" && maxRows > 0) sb.Append(",\"maxRows\":").Append(maxRows);
                 sb.Append(",\"text\":").Append(JsonString(r.Text));
+
+                if (kind == "audio" && r.Segments != null && r.Segments.Count > 0)
+                {
+                    sb.Append(",\"segments\":[");
+                    for (int i = 0; i < r.Segments.Count; i++)
+                    {
+                        Segment g = r.Segments[i];
+                        if (i > 0) sb.Append(',');
+                        sb.Append("{\"start\":").Append(Number(g.Start));
+                        sb.Append(",\"end\":").Append(Number(g.End));
+                        sb.Append(",\"text\":").Append(JsonString(g.Text));
+                        sb.Append('}');
+                    }
+                    sb.Append(']');
+                }
             }
             else
             {
@@ -43,6 +80,15 @@ namespace Tau
             }
             sb.Append('}');
             return sb.ToString();
+        }
+
+        // 数値。小数点以下は必要なぶんだけ出す(1.5 / 12 / 0.25)。
+        static string Number(double v)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) return "0";
+
+            string t = v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            return t;
         }
 
         // JSON の文字列リテラル

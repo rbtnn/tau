@@ -108,6 +108,7 @@ namespace Tau
                 else if (a == "--pdf2text") toolKind = "pdf";
                 else if (a == "--word2text") toolKind = "word";
                 else if (a == "--excel2text") toolKind = "excel";
+                else if (a == "--audio2text") toolKind = "audio";
                 else if (a == "--web") web = true;
                 else if (a.StartsWith("--web=")) { web = true; ParsePort(a.Substring("--web=".Length), ref webPort); }
                 else if (a == "--port" && i + 1 < args.Length) { ParsePort(args[++i], ref webPort); }
@@ -129,18 +130,26 @@ namespace Tau
                     string a = (raw ?? "").Trim();
                     if (!afterTool)
                     {
-                        if (a == "--pdf2text" || a == "--word2text" || a == "--excel2text")
+                        if (a == "--pdf2text" || a == "--word2text"
+                            || a == "--excel2text" || a == "--audio2text")
                             afterTool = true;
                         continue;
                     }
                     toolArgs.Add(raw);
                 }
-                Environment.ExitCode = RunTool(toolKind, toolArgs);
-                return;
+                // 音声は API キーと URL が要るので、設定を読んでから実行する。
+                if (toolKind != "audio")
+                {
+                    Environment.ExitCode = RunTool(toolKind, toolArgs);
+                    return;
+                }
             }
 
             if (version) { PrintVersion(); return; }
-            if (help) { PrintHelp(); return; }
+
+            // --audio2text --help はサブコマンドの使い方を出すので、
+            // tau 全体のヘルプは出さない(音声は設定を読んだ後に実行する)。
+            if (help && toolKind != "audio") { PrintHelp(); return; }
 
             // 旧バージョンの %APPDATA%\tau にデータがあれば、
             // 新しい %APPDATA%\tau-cli へコピーする(初回のみ)。
@@ -206,6 +215,13 @@ namespace Tau
                 {
                     Environment.ExitCode = 1;
                 }
+                return;
+            }
+
+            // --audio2text: 音声を文字起こしする(設定を読んだ後に実行)
+            if (toolKind == "audio")
+            {
+                Environment.ExitCode = RunAudioTool(cfg, toolArgs);
                 return;
             }
 
@@ -723,6 +739,8 @@ namespace Tau
             Console.WriteLine("  --pdf2text <file.pdf>   Print the text of a PDF (like pdf2text.exe)");
             Console.WriteLine("  --word2text <file.docx> Print the text of a Word file");
             Console.WriteLine("  --excel2text <file.xlsx> Print the text of an Excel workbook");
+            Console.WriteLine("  --audio2text <file.mp3>  Transcribe audio (uses the transcription API)");
+            Console.WriteLine("                       Add --json, --srt or --lang <code>");
             Console.WriteLine("                       Add --json, --describe, --sheet <name> or --rows <n>");
             Console.WriteLine("  --help, -h, /?       Show this help");
             Console.WriteLine();
@@ -765,6 +783,102 @@ namespace Tau
         //    1  読めなかった(--json では error を含む JSON を返す)
         //    2  使い方の誤り
         // ===================================================================
+        // ===================================================================
+        //  --audio2text: 音声を文字起こしする
+        //
+        //  使い方:
+        //    tau.exe --audio2text talk.mp3
+        //    tau.exe --audio2text --json talk.mp3
+        //    tau.exe --audio2text --lang ja talk.mp3
+        //    tau.exe --audio2text --srt talk.mp3      字幕で出力
+        //
+        //  終了コード:
+        //    0  成功
+        //    1  文字起こしできなかった
+        //    2  使い方の誤り
+        // ===================================================================
+        internal static int RunAudioTool(Config cfg, List<string> args)
+        {
+            try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
+
+            bool json = false;
+            bool srt = false;
+            string language = null;
+            string path = null;
+
+            const string usage = "usage: tau.exe --audio2text [--json|--srt]"
+                + " [--lang <code>] <audio file>";
+
+            for (int i = 0; i < args.Count; i++)
+            {
+                string a = (args[i] ?? "").Trim();
+
+                if (a == "--json") json = true;
+                else if (a == "--srt") srt = true;
+                else if (a == "--help" || a == "-h")
+                {
+                    Console.WriteLine(usage);
+                    Console.WriteLine("  --json        Return JSON (text, segments, duration)");
+                    Console.WriteLine("  --srt         Return SRT subtitles (needs timestamps)");
+                    Console.WriteLine("  --lang <c>    Language code, e.g. ja or en (optional)");
+                    Console.WriteLine("  Supported: " + AudioText.SupportedList());
+                    return 0;
+                }
+                else if (a == "--lang" && i + 1 < args.Count) language = (args[++i] ?? "").Trim();
+                else if (a.StartsWith("--lang=")) language = a.Substring("--lang=".Length);
+                else if (path == null) path = args[i];
+                else
+                {
+                    Console.Error.WriteLine("too many arguments: " + a);
+                    return 2;
+                }
+            }
+
+            if (path == null)
+            {
+                Console.Error.WriteLine(usage);
+                return 2;
+            }
+
+            // 字幕には時刻が要るので、区間も取る
+            bool wantSegments = json || srt;
+
+            DocumentJson.Result r = AudioText.Read(cfg, path, language, wantSegments);
+
+            if (r.Text == null)
+            {
+                Console.Error.WriteLine(r.Error);
+                return 1;
+            }
+
+            if (json)
+            {
+                Console.Out.Write(DocumentJson.ToJson("audio", r, 0));
+                Console.Out.Write('\n');
+                return 0;
+            }
+
+            if (srt)
+            {
+                string subs = AudioText.ToSrt(r);
+                if (subs == null)
+                {
+                    // 区間が取れなかった場合は、本文をそのまま返す
+                    Console.Error.WriteLine(
+                        "the API returned no timestamps; printing plain text instead");
+                    Console.Out.Write(r.Text);
+                    Console.Out.Write('\n');
+                    return 0;
+                }
+                Console.Out.Write(subs);
+                return 0;
+            }
+
+            Console.Out.Write(r.Text);
+            Console.Out.Write('\n');
+            return 0;
+        }
+
         internal static int RunTool(string kind, List<string> args)
         {
             // 出力は UTF-8 に固定する(パイプで受けたとき文字化けしない)

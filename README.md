@@ -58,6 +58,8 @@ tau.exe [オプション]
   --word2text <file>   Word のテキストを出力
   --excel2text <file>  Excel のテキストを出力
                        --json / --describe / --sheet / --rows も使える
+  --audio2text <file>  音声の文字起こし（音声認識 API を使う）
+                       --json / --srt / --lang <code> も使える
   --help, -h, /?       ヘルプを表示
 ```
 
@@ -935,6 +937,41 @@ tau --excel2text --sheet 売上 --rows 50 sales.xlsx
 tau --excel2text --json sales.xlsx
 ```
 
+### 音声の文字起こし（`--audio2text`）
+
+音声ファイルから文字起こしを作ります。ローカルで音声認識をするのではなく、
+**OpenAI 互換の `/audio/transcriptions`** を呼びます。
+
+```
+tau --audio2text talk.mp3                  テキストを出力
+tau --audio2text --json talk.mp3           JSON（text / segments / duration）
+tau --audio2text --srt talk.mp3            SRT 字幕
+tau --audio2text --lang ja talk.mp3        言語を指定
+```
+
+対応する形式は `.mp3` / `.mp4` / `.m4a` / `.wav` / `.webm` / `.ogg` /
+`.oga` / `.flac` / `.opus` です。
+
+設定は tau のものをそのまま使います。
+
+| 項目 | 内容 |
+|---|---|
+| `llmApiUrl` | `.../chat/completions` なら、`.../audio/transcriptions` を自動で組み立てる |
+| `audioApiUrl` | 別の URL を使いたい場合に指定（空なら上記） |
+| `audioModel` | 既定は `whisper-1` |
+| `llmApiKey` | API キー（`LLM_API_KEY` でも可） |
+
+25MB を超えるファイルは、**mp3 だけ自動で分割**して送ります。分割した
+区間の時刻はビットレートから概算して補正します。mp3 以外で 25MB を
+超える場合は、先に小さいファイルへ変換してください（ffmpeg など）。
+
+```
+ffmpeg -i talk.wav -b:a 64k talk.mp3
+```
+
+字幕（`--srt`）は、API が時刻を返したときだけ作れます。返さない場合は
+本文だけを出力し、その旨を標準エラーへ書きます。
+
 `--describe` は構造とフォントの構成を出します。復号できない PDF の
 原因を切り分けるのに使います。
 
@@ -1323,7 +1360,7 @@ Python は不要です。
 | `tests/HistoryDisplayTests.cs` | 再起動後のツール詳細・旧形式との混在・重複防止・不完全な履歴 |
 
 ```
-Passed!  - Failed: 0, Passed: 572, Skipped: 0, Total: 572
+Passed!  - Failed: 0, Passed: 598, Skipped: 0, Total: 598
 ```
 
 所要時間は約 30 秒です。
