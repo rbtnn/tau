@@ -153,6 +153,7 @@ namespace Tau
                 Skip("input and output encodings match (stdin is redirected)");
                 // リダイレクト時でも、コンソール自体が UTF-8 かは分かる。
                 ShowConsoleUtf8();
+                ShowRules();
                 return;
             }
 
@@ -167,6 +168,7 @@ namespace Tau
                     + " Japanese input may turn into NUL");
 
             ShowConsoleUtf8();
+            ShowRules();
         }
 
         // コンソールが UTF-8(chcp 65001)か、行編集が使えるかを表示する。
@@ -197,6 +199,38 @@ namespace Tau
 
             Console.WriteLine("    line editing: "
                 + (LineEditor.Available ? "on (Emacs keys)" : "off (Console.ReadLine)"));
+        }
+
+        // 罫線を出すかどうかと、その理由。
+        // 出ない場合は、どこが原因かを切り分けられるようにする。
+        static void ShowRules()
+        {
+            bool outputRedirected = false;
+            bool inputRedirected = false;
+            try { outputRedirected = Console.IsOutputRedirected; }
+            catch { }
+            try { inputRedirected = Console.IsInputRedirected; }
+            catch { }
+
+            bool rules = !outputRedirected;
+
+            Console.WriteLine("    prompt rules: "
+                + (rules ? "on" : "off (output is redirected)"));
+            Console.WriteLine("    stdin redirected: "
+                + (inputRedirected ? "yes" : "no"));
+
+            // 出力がパイプなら線を引かないのは仕様なので、失敗にはしない。
+            // 画面で出しているのに線が出ない、という相談のときに
+            // どこを見ればよいかを示す。
+            if (rules)
+            {
+                Check(true, "prompt rules are drawn", null);
+            }
+            else
+            {
+                Skip("prompt rules are drawn (output is redirected)");
+                Console.WriteLine("       run tau directly in a console to see the rules");
+            }
         }
 
         // ---------------- 2. コンソールの行編集モード ----------------

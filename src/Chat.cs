@@ -166,9 +166,12 @@ namespace Tau
                     ConsoleUi.Dim("  [waiting for input]\n");
 
                 // 入力の前に罫線を引く。応答との境目が分かりやすくなる。
-                // 入力がリダイレクトされている(パイプ)ときは、人が見ないので
-                // 線は引かない。
-                if (!inputRedirected) ConsoleUi.RuleTop();
+                //
+                // 線を引くかどうかは「出力」が画面かで決める。入力が
+                // リダイレクトされていても、画面に出して読むことはある
+                // (tau < input.txt)。出力をパイプやファイルへ流す場合は
+                // 機械で読むので線を引かない。
+                if (RulesEnabled()) ConsoleUi.RuleTop();
 
                 waitingForInput = true;
                 try
@@ -308,6 +311,14 @@ namespace Tau
 
             Console.WriteLine();
             ConsoleUi.Dim("Bye. Session: " + ctx.Id);
+        }
+
+        // 罫線を出すか。出力が画面のときだけ出す。
+        // パイプやファイルへ流すときは、機械で読みやすいよう出さない。
+        static bool RulesEnabled()
+        {
+            try { return !Console.IsOutputRedirected; }
+            catch { return true; }
         }
 
         // パイプ入力から 1 つのメッセージを読む。

@@ -62,8 +62,9 @@ namespace Tau.Tests
         [Fact]
         public void RuleIsNotDrawnForPipedInput()
         {
-            // パイプ入力では人が見ないので罫線を引かない。
-            // (罫線を入れると、パイプ出力を機械で読むときに邪魔になる)
+            // 出力がパイプのときは罫線を引かない。
+            // (機械で読む出力に罫線が混ざると邪魔になる)
+            // テストでは入出力ともリダイレクトされている。
             llm.Reply = MockLlm.Text("ok");
             runner.WriteConfig(llm.Url, allowTools: false);
 
