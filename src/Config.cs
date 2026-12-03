@@ -32,6 +32,14 @@ namespace Tau
         public string SecretKey;           // API キー
         public string Model;               // 使用するモデル名
 
+        // Ambiguous 幅の文字(罫線・丸数字・矢印など)を何桁として扱うか。
+        //   0 … 自動(実測して決める)
+        //   1 … 1 桁(半角)
+        //   2 … 2 桁(全角)
+        // 古い Windows Terminal では 1 桁で描かれることがあり、
+        // 表や罫線が崩れる。その場合は 1 を指定する。
+        public int AmbiguousWidth;
+
         // 音声の文字起こし(audio2text)。
         // audioApiUrl が空なら llmApiUrl から /audio/transcriptions を組み立てる。
         public string AudioApiUrl;
@@ -72,6 +80,9 @@ namespace Tau
             UseSystemProxy = Env("LLM_USE_SYSTEM_PROXY", "1") == "1";
 
             Model = Env("LLM_MODEL", "gpt-4o-mini");
+
+            AmbiguousWidth = SafeInt(Env("TAU_AMBIGUOUS_WIDTH", "0"), 0);
+            if (AmbiguousWidth < 0 || AmbiguousWidth > 2) AmbiguousWidth = 0;
 
             AudioApiUrl = Env("TAU_AUDIO_API_URL", "");
             AudioModel = Env("TAU_AUDIO_MODEL", "whisper-1");
@@ -242,6 +253,8 @@ namespace Tau
 
             if (Has(m, "llmApiUrl")) ApiBaseUrl = Json.AsString(Get(m, "llmApiUrl"));
             if (Has(m, "llmApiKey")) SecretKey = Json.AsString(Get(m, "llmApiKey"));
+            if (Has(m, "ambiguousWidth")) AmbiguousWidth = Json.AsInt(Get(m, "ambiguousWidth"));
+            if (AmbiguousWidth < 0 || AmbiguousWidth > 2) AmbiguousWidth = 0;
             if (Has(m, "audioApiUrl")) AudioApiUrl = Json.AsString(Get(m, "audioApiUrl"));
             if (Has(m, "audioModel")) AudioModel = Json.AsString(Get(m, "audioModel"));
             if (Has(m, "model")) Model = Json.AsString(Get(m, "model"));
@@ -267,6 +280,7 @@ namespace Tau
             Dictionary<string, object> m = new();
             m["llmApiUrl"] = ApiBaseUrl;
             m["llmApiKey"] = SecretKey;
+            m["ambiguousWidth"] = AmbiguousWidth;
             m["audioApiUrl"] = AudioApiUrl;
             m["audioModel"] = AudioModel;
             m["model"] = Model;

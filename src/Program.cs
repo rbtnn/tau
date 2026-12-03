@@ -188,6 +188,9 @@ namespace Tau
             // Markdown の色付けを、コンソールの色対応に合わせる
             MarkdownRenderer.Configure(ConsoleUi.ColorEnabled);
 
+            // 罫線・丸数字など(Ambiguous 幅)の扱いを設定から反映する。
+            MarkdownRenderer.ConfigureAmbiguousWidth(cfg.AmbiguousWidth);
+
             // 端末が実際に何桁で描くかを、出力を始める前に測っておく。
             // (①②③ などは計算上 2 桁でも 1 桁で描く端末がある)
             MarkdownRenderer.MeasureWidthsOnce();

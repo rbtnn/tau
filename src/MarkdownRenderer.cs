@@ -41,6 +41,19 @@ namespace Tau
             useColor = color;
         }
 
+        // 設定ファイルの ambiguousWidth を反映する。
+        //   0 … 自動(未指定に戻す) / 1 … 半角 / 2 … 全角
+        // 範囲外の値は無視して、今の設定を変えない。
+        public static void ConfigureAmbiguousWidth(int width)
+        {
+            if (width < 0 || width > 2) return;
+            configuredAmbiguous = width;
+            ambiguousOverride = 0;   // 次の判定で読み直す
+        }
+
+        // 設定で指定された値(0 = 未指定)
+        static int configuredAmbiguous = 0;
+
         static string W(string code)
         {
             return useColor ? code : "";
@@ -306,8 +319,20 @@ namespace Tau
                     string v = (c < cells[r].Count) ? cells[r][c] : "";
                     widths[c] = Math.Max(widths[c], VisibleLength(StripMarkdown(v)));
                 }
+            // 罫線(─)が 2 桁の端末では、列幅を偶数に揃えないと
+            // 罫線と本文の桁数が合わない(奇数桁の罫線は作れない)。
+            int ruleWidth = DisplayWidthOf('─');
+            if (ruleWidth <= 0) ruleWidth = 1;
+
             for (int c = 0; c < cols; c++)
+            {
                 widths[c] = Math.Max(widths[c], 1);
+                if (ruleWidth > 1)
+                {
+                    int r = widths[c] % ruleWidth;
+                    if (r != 0) widths[c] += ruleWidth - r;
+                }
+            }
 
             Console.WriteLine();
 
@@ -352,11 +377,25 @@ namespace Tau
 
         static string BuildRule(int[] widths, char junction)
         {
+            // 「─」や「│」は端末によって 1 桁にも 2 桁にもなる(Ambiguous)。
+            // 何桁で描かれるかを確かめ、必要な桁数ぶんの文字数にする。
+            // 2 桁の端末で widths+2 文字書くと、罫線だけ 2 倍に伸びて
+            // 表が崩れる。
+            int ruleWidth = DisplayWidthOf('─');
+            if (ruleWidth <= 0) ruleWidth = 1;
+
             StringBuilder sb = new StringBuilder();
             for (int c = 0; c < widths.Length; c++)
             {
                 if (c > 0) sb.Append(junction);
-                sb.Append(new string('─', widths[c] + 2));
+
+                int want = widths[c] + 2;           // 欲しい桁数
+
+                // 「─」が 2 桁なら奇数桁は作れない。切り捨てて偶数に合わせる。
+                // 切り上げると罫線が本文より 1 桁長くなり、表が崩れる。
+                int chars = want / ruleWidth;
+                if (chars < 1) chars = 1;
+                sb.Append(new string('─', chars));
             }
             return sb.ToString();
         }
@@ -727,10 +766,11 @@ namespace Tau
             // Windows のコンソールでのみ測れる。
             // (他の環境ではカーソル位置を問い合わせずに取得できない)
             if (!Program.IsWindows()) return false;
+            // 出力が画面なら測れる。入力がリダイレクトされていても
+            // (tau < input.txt)、画面に出すなら幅は測れる。
             try
             {
                 if (Console.IsOutputRedirected) return false;
-                if (Console.IsInputRedirected) return false;
             }
             catch { return false; }
 
@@ -920,6 +960,14 @@ namespace Tau
 
         static void ReadAmbiguousOverride()
         {
+            // 設定ファイルの値(なければ環境変数)を使う。
+            ambiguousOverride = 0;
+            if (configuredAmbiguous != 0)
+            {
+                ambiguousOverride = configuredAmbiguous;
+                return;
+            }
+
             try
             {
                 string v = Environment.GetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH");
@@ -960,6 +1008,14 @@ namespace Tau
             ReadAmbiguousOverride();
             if (ambiguousOverride != 0) return ambiguousOverride;
             return ambiguousMeasured;
+        }
+
+        // その文字を何桁で描くか(実測値・設定を反映した値)。
+        // 罫線の本数を決めるのに使う。
+        public static int DisplayWidthOf(char c)
+        {
+            ReadAmbiguousOverride();
+            return WidthOf(c);
         }
 
         // 文字列の表示幅(全角は 2)。行編集のカーソル計算に使う。

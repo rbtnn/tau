@@ -73,6 +73,11 @@ namespace Tau
                 Help = "Proxy authentication password" },
             new Field { Key = "systemPrompt", Label = "System Prompt", Kind = "text",
                 Help = "System prompt (multi-line)" },
+            new Field { Key = "ambiguousWidth", Label = "Ambiguous Width", Kind = "choice",
+                Help = "Width of box-drawing and circled characters (rules, tables):"
+                    + " auto / 1 (narrow) / 2 (wide). Use 1 on terminals that draw"
+                    + " them as single columns",
+                Choices = new string[] { "auto", "1", "2" } },
             new Field { Key = "inputEncoding", Label = "Input Encoding", Kind = "choice",
                 Help = "Console input encoding: auto (follow chcp) / shift-jis (cp932)"
                     + " / utf-8 / default",
@@ -138,6 +143,8 @@ namespace Tau
                             if (f.Choices[i].ToLowerInvariant() == s2)
                             {
                                 if (f.Key == "inputEncoding") cfg.InputEncoding = f.Choices[i];
+                                else if (f.Key == "ambiguousWidth")
+                                    cfg.AmbiguousWidth = f.Choices[i] == "auto" ? 0 : int.Parse(f.Choices[i]);
                                 return true;
                             }
                         }

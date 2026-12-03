@@ -219,6 +219,31 @@ namespace Tau
             Console.WriteLine("    stdin redirected: "
                 + (inputRedirected ? "yes" : "no"));
 
+            // Ambiguous 幅(罫線・丸数字など)を実測できたか。
+            // 古い Windows Terminal では 1 桁で描かれることがあり、
+            // 表や罫線が崩れる。その場合は ambiguousWidth を 1 にすると直る。
+            int amb = MarkdownRenderer.MeasuredAmbiguousWidth();
+            if (amb == 1 || amb == 2)
+            {
+                Console.WriteLine("    ambiguous width: " + amb
+                    + " columns (measured)");
+                Console.WriteLine("    sample widths: あ="
+                    + MarkdownRenderer.MeasuredWidthOf('あ')
+                    + " A=" + MarkdownRenderer.MeasuredWidthOf('A')
+                    + " ─=" + MarkdownRenderer.MeasuredWidthOf('\u2500')
+                    + " ①=" + MarkdownRenderer.MeasuredWidthOf('①')
+                    + " ←=" + MarkdownRenderer.MeasuredWidthOf('←'));
+                Check(true, "ambiguous width was measured", null);
+            }
+            else
+            {
+                Console.WriteLine("    ambiguous width: not measured"
+                    + " (assumed 2 columns)");
+                Skip("ambiguous width was measured (not available here)");
+                Console.WriteLine("       if rules or tables look off, set"
+                    + " `tau --config set ambiguousWidth 1`");
+            }
+
             // 出力がパイプなら線を引かないのは仕様なので、失敗にはしない。
             // 画面で出しているのに線が出ない、という相談のときに
             // どこを見ればよいかを示す。

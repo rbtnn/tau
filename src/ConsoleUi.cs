@@ -155,8 +155,9 @@ namespace Tau
             }
             catch { }
 
-            // 実測した幅があればそれで割る(無ければ 1 桁とみなす)
-            int charWidth = MarkdownRenderer.MeasuredWidthOf('\u2500');
+            // 「─」が何桁で描かれるかで、書く文字数を決める。
+            // 実測値や設定(ambiguousWidth)を尊重する。
+            int charWidth = MarkdownRenderer.DisplayWidthOf('\u2500');
             if (charWidth <= 0) charWidth = 1;
 
             int n = width / charWidth;

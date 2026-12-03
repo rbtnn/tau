@@ -358,6 +358,7 @@ TAU_CONFIG
   "useSystemProxy": true,
   "systemPrompt": "",
   "inputEncoding": "auto",
+  "ambiguousWidth": 0,
   "memoryMaxChars": 8000
 }
 ```
@@ -545,12 +546,22 @@ tau.json:
   を送って応答待ちになるため使いません
 - 測れない環境（リダイレクト・Windows 以外）では計算値（`A` は 2 桁）を使います
 
-手動で指定したい場合は環境変数で強制できます。
+手動で指定したい場合は、設定か環境変数で固定できます。
 
 ```
-set TAU_AMBIGUOUS_WIDTH=1   … ①②③ を半角(1桁)として扱う
-set TAU_AMBIGUOUS_WIDTH=2   … ①②③ を全角(2桁)として扱う
+tau --config set ambiguousWidth 1      … 1 桁(半角)として扱う
+tau --config set ambiguousWidth 2      … 2 桁(全角)として扱う
+tau --config set ambiguousWidth auto   … 実測に戻す
+
+set TAU_AMBIGUOUS_WIDTH=1              … 環境変数でも指定できる
 ```
+
+**古い Windows Terminal では罫線・丸数字・矢印が 1 桁で描かれることが
+あります。** 実測がうまくいかない場合や、表示が崩れる場合は
+`ambiguousWidth` を `1` にしてください。罫線と表の桁が揃います。
+
+罫線（`─`）が 2 桁の端末では、表の列幅を偶数に揃えて罫線と本文の桁数を
+合わせます。以前はここが揃っておらず、表が崩れていました。
 
 `tau --test` の「6. Markdown renderer」で、実際の端末が何桁で描いているかと、
 罫線が揃っているかの見本が表示されます。
@@ -1362,7 +1373,7 @@ Python は不要です。
 | `tests/HistoryDisplayTests.cs` | 再起動後のツール詳細・旧形式との混在・重複防止・不完全な履歴 |
 
 ```
-Passed!  - Failed: 0, Passed: 598, Skipped: 0, Total: 598
+Passed!  - Failed: 0, Passed: 603, Skipped: 0, Total: 603
 ```
 
 所要時間は約 30 秒です。

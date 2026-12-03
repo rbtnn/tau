@@ -9,6 +9,15 @@ namespace Tau.Tests
     [Collection("env")]
     public class MarkdownTests
     {
+        // 各テストの前に Ambiguous 幅の設定を自動へ戻す。
+        // 前のテストで 1 や 2 を指定したまま残ると、表の幅の計算が
+        // 変わって別のテストが落ちる。
+        public MarkdownTests()
+        {
+            MarkdownRenderer.ConfigureAmbiguousWidth(0);
+            Environment.SetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH", null);
+        }
+
         // ---------------- 表示幅 ----------------
 
         [Fact]
@@ -151,6 +160,7 @@ namespace Tau.Tests
         [Fact]
         public void AmbiguousOverrideForcesNarrow()
         {
+            MarkdownRenderer.ConfigureAmbiguousWidth(0);   // 設定を自動に戻す
             Environment.SetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH", "1");
             try
             {
@@ -164,8 +174,60 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void ConfiguredAmbiguousWidthIsUsed()
+        {
+            // 設定ファイルの ambiguousWidth でも指定できる。
+            // 古い Windows Terminal で罫線が 1 桁で描かれる場合に使う。
+            Environment.SetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH", null);
+            MarkdownRenderer.ConfigureAmbiguousWidth(1);
+            try
+            {
+                Assert.True(MarkdownRenderer.AmbiguousIsNarrow());
+                Assert.Equal(1, MarkdownRenderer.DisplayWidthOf('\u2500'));
+                Assert.Equal(1, MarkdownRenderer.DisplayWidthOf('①'));
+            }
+            finally
+            {
+                MarkdownRenderer.ConfigureAmbiguousWidth(0);
+            }
+        }
+
+        [Fact]
+        public void ConfiguredAmbiguousWidthWide()
+        {
+            Environment.SetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH", null);
+            MarkdownRenderer.ConfigureAmbiguousWidth(2);
+            try
+            {
+                Assert.False(MarkdownRenderer.AmbiguousIsNarrow());
+                Assert.Equal(2, MarkdownRenderer.DisplayWidthOf('\u2500'));
+            }
+            finally
+            {
+                MarkdownRenderer.ConfigureAmbiguousWidth(0);
+            }
+        }
+
+        [Fact]
+        public void AmbiguousWidthSettingIsClamped()
+        {
+            Environment.SetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH", null);
+            // 0..2 以外は無視する(直前の設定を変えない)
+            MarkdownRenderer.ConfigureAmbiguousWidth(0);
+            MarkdownRenderer.ConfigureAmbiguousWidth(5);
+            Assert.Equal(2, MarkdownRenderer.DisplayWidthOf('\u2500'));   // 既定は全角
+
+            MarkdownRenderer.ConfigureAmbiguousWidth(1);
+            MarkdownRenderer.ConfigureAmbiguousWidth(-1);
+            Assert.Equal(1, MarkdownRenderer.DisplayWidthOf('\u2500'));   // 1 のまま
+
+            MarkdownRenderer.ConfigureAmbiguousWidth(0);
+        }
+
+        [Fact]
         public void AmbiguousOverrideForcesWide()
         {
+            MarkdownRenderer.ConfigureAmbiguousWidth(0);   // 設定を自動に戻す
             Environment.SetEnvironmentVariable("TAU_AMBIGUOUS_WIDTH", "2");
             try
             {
@@ -293,6 +355,59 @@ namespace Tau.Tests
             Assert.True(widths.Count > 0);
             foreach (int w in widths)
                 Assert.Equal(widths[0], w);
+        }
+
+        [Fact]
+        public void TableAlignsWhenAmbiguousIsNarrow()
+        {
+            // 古い Windows Terminal では罫線が 1 桁で描かれる。
+            // その設定でも、罫線と本文の桁数が揃うこと。
+            MarkdownRenderer.ConfigureAmbiguousWidth(1);
+            try
+            {
+                string output = Render("| あ | A |\n|:--|:--|\n| い | B |\n");
+
+                var widths = new List<int>();
+                foreach (string line in output.Split('\n'))
+                {
+                    string t = line.TrimEnd();
+                    if (t.Contains("│") || t.Contains("┌") || t.Contains("└"))
+                        widths.Add(MarkdownRenderer.VisibleLength(t));
+                }
+                Assert.True(widths.Count > 0);
+                foreach (int w in widths)
+                    Assert.Equal(widths[0], w);
+            }
+            finally
+            {
+                MarkdownRenderer.ConfigureAmbiguousWidth(0);
+            }
+        }
+
+        [Fact]
+        public void TableAlignsWhenAmbiguousIsWide()
+        {
+            // 罫線が 2 桁の端末では、列幅を偶数に揃えて合わせる。
+            MarkdownRenderer.ConfigureAmbiguousWidth(2);
+            try
+            {
+                string output = Render("| あ | A |\n|:--|:--|\n| い | B |\n");
+
+                var widths = new List<int>();
+                foreach (string line in output.Split('\n'))
+                {
+                    string t = line.TrimEnd();
+                    if (t.Contains("│") || t.Contains("┌") || t.Contains("└"))
+                        widths.Add(MarkdownRenderer.VisibleLength(t));
+                }
+                Assert.True(widths.Count > 0);
+                foreach (int w in widths)
+                    Assert.Equal(widths[0], w);
+            }
+            finally
+            {
+                MarkdownRenderer.ConfigureAmbiguousWidth(0);
+            }
         }
 
         // ---------------- インライン書式と "_" の扱い ----------------
