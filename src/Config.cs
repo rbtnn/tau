@@ -154,6 +154,8 @@ namespace Tau
                 + " the result of. When an edit tool reports success, that is enough;"
                 + " do not print the file again to confirm it."
                 + " Ask before anything dangerous or irreversible."
+                + " If a file is not where the request says, look around before"
+                + " giving up; names are often slightly different."
                 + " Reply concisely in plain text (the output is a terminal).");
 
             ConfigPath = (configPathArg != null && configPathArg.Trim().Length > 0)
