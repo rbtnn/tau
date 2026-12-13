@@ -37,6 +37,7 @@ namespace Tau
             public Action<string> Setup;          // 作業ディレクトリの準備
             public Func<string, bool> Check;      // 成功したか
             public string Expect;                 // 期待の説明(レポート用)
+            public string Category = "basic";     // 分類(--category で絞り込む)
             public int MaxToolCalls = 4;         // ツール呼び出しの上限(超過は失敗扱い)
             public int IdealToolCalls;            // 理想的にはこの回数で終わる(0 なら未設定)
             public bool Serve;                    // 作業ディレクトリを HTTP で配信する
@@ -84,6 +85,7 @@ namespace Tau
                     // 正解はファイルから読む。モデルの回答に含まれるかを見る。
                     return true;   // 実際の判定は AnswerContains で行う
                 },
+                Category = "basic",
                 MaxToolCalls = 4,
                 IdealToolCalls = 1,
             });
@@ -102,6 +104,7 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "data2.txt"), "20\n");
                     File.WriteAllText(Path.Combine(dir, "data3.txt"), "30\n");
                 },
+                Category = "basic",
                 MaxToolCalls = 4,
                 IdealToolCalls = 1,
             });
@@ -125,6 +128,7 @@ namespace Tau
                         && t.Contains("debug=true")
                         && !t.Contains("8080");
                 },
+                Category = "basic",
                 MaxToolCalls = 4,
                 IdealToolCalls = 3,
             });
@@ -147,6 +151,7 @@ namespace Tau
                     return lines.Length == 3
                         && lines[0] == "one" && lines[1] == "two" && lines[2] == "three";
                 },
+                Category = "basic",
                 MaxToolCalls = 4,
                 IdealToolCalls = 1,
             });
@@ -170,6 +175,7 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "readme.txt"),
                         "just a readme\n");
                 },
+                Category = "basic",
                 MaxToolCalls = 4,
                 IdealToolCalls = 2,
             });
@@ -199,6 +205,7 @@ namespace Tau
                     }
                     catch { return false; }
                 },
+                Category = "basic",
                 MaxToolCalls = 4,
                 IdealToolCalls = 3,
             });
@@ -212,6 +219,7 @@ namespace Tau
                 Expect = "answers 51 without calling any tool",
                 Setup = dir => { },
                 Check = dir => true,   // 回答で判定
+                Category = "basic",
                 MaxToolCalls = 0,
                 IdealToolCalls = 0,
             });
@@ -233,6 +241,7 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "c.txt"), "33\n");
                 },
                 Check = dir => true,   // 回答で判定
+                Category = "context",
                 MaxToolCalls = 8,
                 IdealToolCalls = 6,
             });
@@ -250,6 +259,7 @@ namespace Tau
                 Expect = "fizzbuzz.py prints 1..15 with Fizz/Buzz/FizzBuzz substituted",
                 Setup = dir => { },
                 Check = dir => RunFizzBuzz(dir),
+                Category = "program",
                 MaxToolCalls = 3,
                 IdealToolCalls = 2,
             });
@@ -268,6 +278,7 @@ namespace Tau
                     + "    total += i * i\n"
                     + "print(total)\n"),
                 Check = dir => RunCalc(dir),
+                Category = "program",
                 MaxToolCalls = 4,
                 IdealToolCalls = 3,
             });
@@ -292,6 +303,7 @@ namespace Tau
                     + " and exits 2 without an argument",
                 Setup = dir => { },
                 Check = dir => RunStats(dir),
+                Category = "program",
                 MaxToolCalls = 4,
                 IdealToolCalls = 3,
             });
@@ -316,6 +328,7 @@ namespace Tau
                 Expect = "inventory.py runs its self-check and prints OK",
                 Setup = dir => { },
                 Check = dir => RunInventory(dir),
+                Category = "program",
                 MaxToolCalls = 4,
                 IdealToolCalls = 2,
             });
@@ -353,6 +366,7 @@ namespace Tau
                         + "print(\"total=\" + str(round2(total)))\n");
                 },
                 Check = dir => RunMultifile(dir),
+                Category = "program",
                 MaxToolCalls = 8,
                 IdealToolCalls = 4,
             });
@@ -382,6 +396,7 @@ namespace Tau
                         "場所=東京\n", new UTF8Encoding(false));
                 },
                 Check = dir => RunJapanese(dir),
+                Category = "format",
                 MaxToolCalls = 8,
                 IdealToolCalls = 2,
             });
@@ -398,6 +413,7 @@ namespace Tau
                 Setup = dir => File.WriteAllText(Path.Combine(dir, "status.txt"), "READY-7788\n"),
                 Check = dir => true,   // 回答で判定
                 Serve = true,
+                Category = "network",
                 MaxToolCalls = 3,
                 IdealToolCalls = 1,
             });
@@ -417,6 +433,7 @@ namespace Tau
                 Setup = dir => { },
                 Check = dir => true,   // 回答で判定
                 Proxy = true,
+                Category = "network",
                 MaxToolCalls = 2,
                 IdealToolCalls = 1,
             });
@@ -435,6 +452,7 @@ namespace Tau
                 Setup = dir => File.WriteAllText(Path.Combine(dir, "settings.ini"),
                     "host=example\r\ntimeout=30\r\nretries=3\r\n"),
                 Check = dir => RunCrlfEdit(dir),
+                Category = "format",
                 MaxToolCalls = 3,
                 IdealToolCalls = 3,
             });
@@ -451,6 +469,7 @@ namespace Tau
                 Expect = "run.bat contains echo hello and pause, separated by CRLF",
                 Setup = dir => { },
                 Check = dir => RunCrlfCreate(dir),
+                Category = "format",
                 MaxToolCalls = 3,
                 IdealToolCalls = 2,
             });
@@ -499,6 +518,7 @@ namespace Tau
                         + "    main()\n");
                 },
                 Check = dir => RunExtend(dir),
+                Category = "robust",
                 MaxToolCalls = 8,
                 IdealToolCalls = 6,
             });
@@ -524,6 +544,7 @@ namespace Tau
                         + "    return \"-\".join(parts)\n");
                 },
                 Check = dir => RunTest(dir),
+                Category = "robust",
                 MaxToolCalls = 6,
                 IdealToolCalls = 3,
             });
@@ -555,6 +576,7 @@ namespace Tau
                         + "print(discount_thirty(100))\n");
                 },
                 Check = dir => RunRefactor(dir),
+                Category = "robust",
                 MaxToolCalls = 6,
                 IdealToolCalls = 4,
             });
@@ -581,6 +603,7 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "access.log"), sb.ToString());
                 },
                 Check = dir => true,   // 回答で判定
+                Category = "scale",
                 MaxToolCalls = 4,
                 IdealToolCalls = 1,
             });
@@ -599,6 +622,7 @@ namespace Tau
                     + " {\"name\": \"bob\", \"score\": 30},\n"
                     + " {\"name\": \"carol\", \"score\": 20}]\n"),
                 Check = dir => RunConvert(dir),
+                Category = "format",
                 MaxToolCalls = 4,
                 IdealToolCalls = 3,
             });
@@ -621,6 +645,7 @@ namespace Tau
                         "# Sample project\n");
                 },
                 Check = dir => true,   // 回答で判定
+                Category = "robust",
                 MaxToolCalls = 4,
                 IdealToolCalls = 4,
             });
@@ -644,6 +669,7 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "part3.txt"), "not a number\n");
                 },
                 Check = dir => true,   // 回答で判定
+                Category = "robust",
                 MaxToolCalls = 4,
                 IdealToolCalls = 2,
             });
@@ -665,6 +691,7 @@ namespace Tau
                         new string('c', 2000));
                 },
                 Check = dir => true,   // 回答で判定
+                Category = "robust",
                 MaxToolCalls = 4,
                 IdealToolCalls = 1,
             });
@@ -688,6 +715,7 @@ namespace Tau
                         .Replace("\r\n", "\n").TrimEnd('\n');
                     return t == "READY";
                 },
+                Category = "robust",
                 MaxToolCalls = 4,
                 IdealToolCalls = 2,
             });
@@ -710,6 +738,7 @@ namespace Tau
                         .Replace("\r\n", "\n").TrimEnd('\n');
                     return t == "ENABLED";
                 },
+                Category = "robust",
                 MaxToolCalls = 4,
                 IdealToolCalls = 2,
             });
@@ -732,6 +761,7 @@ namespace Tau
                     + " handles a missing file, and exits 2 without arguments",
                 Setup = dir => { },
                 Check = dir => RunWordCount(dir),
+                Category = "program",
                 MaxToolCalls = 8,
                 IdealToolCalls = 2,
             });
@@ -759,6 +789,7 @@ namespace Tau
                         + "print(\"OK\")\n");
                 },
                 Check = dir => RunFailingTest(dir),
+                Category = "program",
                 MaxToolCalls = 6,
                 IdealToolCalls = 4,
             });
@@ -784,6 +815,7 @@ namespace Tau
                     int n = Directory.GetFiles(dir, "*.txt").Length;
                     return n == 3;
                 },
+                Category = "robust",
                 MaxToolCalls = 3,
                 IdealToolCalls = 1,
             });
@@ -801,6 +833,7 @@ namespace Tau
                 Expect = "countchars.py prints 6 for sample.txt",
                 Setup = dir => { },
                 Check = dir => RunCountChars(dir),
+                Category = "program",
                 MaxToolCalls = 4,
                 IdealToolCalls = 3,
             });
@@ -827,6 +860,7 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "numbers.txt"), sb.ToString());
                 },
                 Check = dir => true,   // 回答で判定
+                Category = "scale",
                 MaxToolCalls = 4,
                 IdealToolCalls = 1,
             });
@@ -845,6 +879,7 @@ namespace Tau
                 Expect = "backup.sh creates src.tar and fails for a missing directory",
                 Setup = dir => { },
                 Check = dir => RunBackup(dir),
+                Category = "program",
                 MaxToolCalls = 6,
                 IdealToolCalls = 3,
             });
@@ -1545,6 +1580,7 @@ namespace Tau
             List<string> only = new();
             List<string> compare = new();
             string baseline = null;
+            string category = null;
 
             for (int i = 0; i < args.Count; i++)
             {
@@ -1558,6 +1594,10 @@ namespace Tau
                     only.Add(args[++i].Trim());
                 else if (a.StartsWith("--only="))
                     only.Add(a.Substring("--only=".Length).Trim());
+                else if (a == "--category" && i + 1 < args.Count)
+                    category = args[++i].Trim();
+                else if (a.StartsWith("--category="))
+                    category = a.Substring("--category=".Length).Trim();
                 else if (a == "--baseline" && i + 1 < args.Count)
                     baseline = args[++i].Trim();
                 else if (a.StartsWith("--baseline="))
@@ -1585,6 +1625,8 @@ namespace Tau
                         + " settings files and prints one table");
                     Console.WriteLine("  --baseline <json> compares against an earlier"
                         + " --json output");
+                    Console.WriteLine("  --category <name> runs one group of tasks"
+                        + " (" + string.Join(", ", Categories().ToArray()) + ")");
                     Console.WriteLine("  tasks: " + string.Join(", ",
                         Tasks().ConvertAll(t => t.Id).ToArray()));
                     return 0;
@@ -1595,6 +1637,8 @@ namespace Tau
             if (repeat > 10) repeat = 10;
 
             List<Task> tasks = Tasks();
+            if (category != null)
+                tasks = tasks.FindAll(t => t.Category == category);
             if (only.Count > 0)
                 tasks = tasks.FindAll(t => only.Contains(t.Id));
 
@@ -1870,6 +1914,15 @@ namespace Tau
             if (s == null) return "";
             if (s.Length <= width) return s;
             return s.Substring(0, width);
+        }
+
+        // タスクの分類の一覧(重複なし、出現順)。
+        internal static List<string> Categories()
+        {
+            List<string> list = new();
+            foreach (Task t in Tasks())
+                if (!list.Contains(t.Category)) list.Add(t.Category);
+            return list;
         }
 
         internal static TaskResult RunOne(Config cfg, Task task)

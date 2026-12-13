@@ -1047,7 +1047,12 @@ tau --bench --repeat 3             各タスクを 3 回実行してばらつき
 tau --bench --json                 JSON で出力（自動比較用）
 tau --bench --compare a.json b.json  2 つの設定を同じタスクで比べる
 tau --bench --baseline before.json    前回の --json 出力と比べる
+tau --bench --category program        分類ごとに実行する
 ```
+
+分類は `basic` / `context` / `program` / `format` / `network` / `robust` /
+`scale` の 7 つです。全部を回すと 3 分ほどかかるので、
+確かめたい範囲だけを実行できます。
 
 | タスク | 内容 | 見るもの |
 |---|---|---|

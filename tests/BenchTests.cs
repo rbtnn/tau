@@ -46,6 +46,49 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void EveryTaskHasACategory()
+        {
+            List<Bench.Task> tasks = Bench.Tasks();
+            Assert.NotEmpty(tasks);
+            foreach (Bench.Task t in tasks)
+                Assert.False(string.IsNullOrWhiteSpace(t.Category),
+                    "task has no category: " + t.Id);
+
+            List<string> cats = Bench.Categories();
+            Assert.Contains("basic", cats);
+            Assert.Contains("program", cats);
+        }
+
+        [Fact]
+        public void CategorySelectsTheMatchingTasks()
+        {
+            // --category basic は basic のタスクだけを実行する。
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "ALPHA-42" },
+            };
+
+            string dir = runner.NewTempDir();
+            string cfgPath = Path.Combine(dir, "tau.json");
+            Dictionary<string, object> d = new();
+            d["llmApiUrl"] = llm.Url;
+            d["llmApiKey"] = "k";
+            d["model"] = "m";
+            d["allowTools"] = true;
+            d["useSystemProxy"] = false;
+            File.WriteAllText(cfgPath, Json.ToString(d));
+
+            string output = runner.Run(null,
+                new[] { "--bench", "--category", "basic", "--json", cfgPath });
+
+            Dictionary<string, object> root = Json.Parse(output) as Dictionary<string, object>;
+            Assert.NotNull(root);
+            int tasks = Json.AsInt(root["tasks"]);
+            int basicCount = Bench.Tasks().FindAll(t => t.Category == "basic").Count;
+            Assert.Equal(basicCount, tasks);
+        }
+
+        [Fact]
         public void TasksAreWellDefined()
         {
             List<Bench.Task> tasks = Bench.Tasks();
