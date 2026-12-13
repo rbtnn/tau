@@ -57,6 +57,10 @@ namespace Tau
                 Help = "Expose list_dir and curl as tools. Off by default: both can"
                     + " be done with shell (ls/dir, curl), and their definitions cost"
                     + " tokens on every request" },
+            new Field { Key = "curlTool", Label = "Curl Tool", Kind = "bool",
+                Help = "Expose only curl as a tool (not list_dir). Off by default:"
+                    + " shell can run curl, and the definition costs tokens on every"
+                    + " request" },
             new Field { Key = "memoryTools", Label = "Memory Tools", Kind = "bool",
                 Help = "Expose memory_read/write/append/clear as tools."
                     + " Off by default: the memory is already in the system prompt,"
@@ -144,6 +148,7 @@ namespace Tau
                         if (f.Key == "allowTools") cfg.AllowTools = b;
                         else if (f.Key == "memoryTools") cfg.MemoryTools = b;
                         else if (f.Key == "extraTools") cfg.ExtraTools = b;
+                        else if (f.Key == "curlTool") cfg.CurlTool = b;
                         else if (f.Key == "officeTools") cfg.OfficeTools = b;
                         else if (f.Key == "emitReasoning") cfg.EmitReasoning = b;
                         else if (f.Key == "useSystemProxy") cfg.UseSystemProxy = b;

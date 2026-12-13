@@ -26,6 +26,14 @@ namespace Tau
     {
         const int MAX_OUTPUT = 32000;   // ツール結果として LLM に返す最大文字数
 
+        // curl の結果はもっと小さく抑える。
+        //
+        // HTTP の応答は HTML 全体などで数万文字になることが多く、
+        // そのまま返すと 1 回でコンテキストを大きく消費する。
+        // 必要な部分は利用者が headers などで絞るか、shell で
+        // grep してから渡す。
+        const int MAX_CURL_OUTPUT = 8000;
+
         internal static int MaxOutputForTests { get { return MAX_OUTPUT; } }
 
         // read_document が 1 回で返す文字数。MAX_OUTPUT より小さくして、
@@ -165,7 +173,7 @@ namespace Tau
                     if (!ExtraEnabled(cfg)) return ExtraDisabled("list_dir", "ls or dir");
                     return ListDir(Json.AsString(Get(args, "path")), Json.AsString(Get(args, "pattern")));
                 case "curl":
-                    if (!ExtraEnabled(cfg)) return ExtraDisabled("curl", "the curl command");
+                    if (!CurlEnabled(cfg)) return ExtraDisabled("curl", "the curl command");
                     return Curl(cfg, Json.AsString(Get(args, "url")),
                         Json.AsString(Get(args, "method")),
                         args.ContainsKey("headers") ? args["headers"] : null,
@@ -231,6 +239,12 @@ namespace Tau
         static bool ExtraEnabled(Config cfg)
         {
             return cfg != null && cfg.ExtraTools;
+        }
+
+        // curl は extraTools か curlTool のどちらでも有効になる。
+        static bool CurlEnabled(Config cfg)
+        {
+            return cfg != null && (cfg.ExtraTools || cfg.CurlTool);
         }
 
         static string ExtraDisabled(string name, string alternative)
@@ -393,15 +407,20 @@ namespace Tau
                             "Glob pattern to filter files (e.g. *.txt). Defaults to *" }
                     }));
 
+            }
+
+            // curl は単独でも有効にできる(設定 curlTool)。
+            if (CurlEnabled(cfg))
+            {
                 tools.Add(Func("curl",
-                    "Send an HTTP/HTTPS request and return the response. "
-                    + "Uses the configured proxy when one is set.",
+                    "Send an HTTP/HTTPS request and return the response."
+                    + " Uses the configured proxy when one is set.",
                     new string[] { "url" },
                     new string[][] {
                         new string[] { "url", "string", "URL to request" },
                         new string[] { "method", "string",
-                            "HTTP method (e.g. GET, POST). Defaults to POST when a body is given, otherwise GET" },
-                        new string[] { "headers", "object", "Additional HTTP headers" },
+                            "HTTP method (GET, POST...). Defaults to GET" },
+                        new string[] { "headers", "object", "Extra headers" },
                         new string[] { "body", "string", "Request body" }
                     }));
             }
@@ -948,7 +967,7 @@ namespace Tau
                             d["ok"] = true;
                             d["status"] = (int)resp.StatusCode;
                             d["url"] = url.Trim();
-                            d["body"] = Clip(respBody);
+                            d["body"] = Clip(respBody, MAX_CURL_OUTPUT);
                             return Json.ToString(d);
                         }
                     }
@@ -1004,14 +1023,19 @@ namespace Tau
 
         static string Clip(string s)
         {
+            return Clip(s, MAX_OUTPUT);
+        }
+
+        static string Clip(string s, int limit)
+        {
             if (s == null) return "";
-            if (s.Length <= MAX_OUTPUT) return s;
+            if (s.Length <= limit) return s;
 
             // 上限を超えたら切り詰める。結果全体が上限を超えないよう、
             // 案内文の分を差し引いて切る。
             string note = "\n...[output truncated: the result was longer than "
-                + MAX_OUTPUT + " characters]";
-            int keep = MAX_OUTPUT - note.Length;
+                + limit + " characters]";
+            int keep = limit - note.Length;
             if (keep < 0) keep = 0;
             return s.Substring(0, keep) + note;
         }

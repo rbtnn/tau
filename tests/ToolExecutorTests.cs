@@ -479,6 +479,75 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void CurlIsOffByDefault()
+        {
+            var cfg = new Config("");
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.DoesNotContain("curl", names);
+            Assert.DoesNotContain("list_dir", names);
+        }
+
+        [Fact]
+        public void CurlToolEnablesOnlyCurl()
+        {
+            var cfg = new Config("") { CurlTool = true };
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.Contains("curl", names);
+            // list_dir は有効にならない
+            Assert.DoesNotContain("list_dir", names);
+        }
+
+        [Fact]
+        public void ExtraToolsStillEnablesBoth()
+        {
+            var cfg = new Config("") { ExtraTools = true };
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.Contains("curl", names);
+            Assert.Contains("list_dir", names);
+        }
+
+        [Fact]
+        public void CurlIsRejectedWhenDisabled()
+        {
+            var cfg = new Config("");
+            string result = ToolExecutor.Execute("curl",
+                Json.ToString(new Dictionary<string, object>
+                {
+                    ["url"] = "http://127.0.0.1:1/",
+                }), cfg);
+
+            Dictionary<string, object> d = Assert.IsType<Dictionary<string, object>>(Json.Parse(result));
+            Assert.True(d.ContainsKey("error"), result);
+        }
+
+        [Fact]
         public void EditIsSentToTheModel()
         {
             var cfg = new Config("");

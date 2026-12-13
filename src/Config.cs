@@ -59,6 +59,10 @@ namespace Tau
         // 定義が毎回のリクエストに載るため、既定では送らない。
         public bool ExtraTools;
 
+        // curl だけを有効にする。extraTools は list_dir と curl の両方を
+        // 有効にするので、HTTP 取得だけを使いたいときに使う。
+        public bool CurlTool;
+
         // read_docx と read_xlsx をツールとして使えるようにするか。
         // 既定は false。PDF の read_pdf だけを既定で送る。
         // 実装は残してあり、有効にすれば従来どおり使える。
@@ -120,6 +124,7 @@ namespace Tau
             AllowTools = Env("ALLOW_TOOLS", "1") == "1";
             MemoryTools = Env("TAU_MEMORY_TOOLS", "0") == "1";
             ExtraTools = Env("TAU_EXTRA_TOOLS", "0") == "1";
+            CurlTool = Env("TAU_CURL_TOOL", "0") == "1";
             OfficeTools = Env("TAU_OFFICE_TOOLS", "0") == "1";
             MaxToolsPerTurn = SafeInt(Env("MAX_TOOLS_PER_TURN", "16"), 16);
             ToolTimeoutSec = SafeInt(Env("TOOL_TIMEOUT_SEC", "30"), 30);
@@ -307,6 +312,7 @@ namespace Tau
             if (Has(m, "allowTools")) AllowTools = AsBool(Get(m, "allowTools"));
             if (Has(m, "memoryTools")) MemoryTools = AsBool(Get(m, "memoryTools"));
             if (Has(m, "extraTools")) ExtraTools = AsBool(Get(m, "extraTools"));
+            if (Has(m, "curlTool")) CurlTool = AsBool(Get(m, "curlTool"));
             if (Has(m, "officeTools")) OfficeTools = AsBool(Get(m, "officeTools"));
             if (Has(m, "emitReasoning")) EmitReasoning = AsBool(Get(m, "emitReasoning"));
             if (Has(m, "maxToolsPerTurn")) MaxToolsPerTurn = Json.AsInt(Get(m, "maxToolsPerTurn"));
@@ -336,6 +342,7 @@ namespace Tau
             m["allowTools"] = AllowTools;
             m["memoryTools"] = MemoryTools;
             m["extraTools"] = ExtraTools;
+            m["curlTool"] = CurlTool;
             m["officeTools"] = OfficeTools;
             m["emitReasoning"] = EmitReasoning;
             m["maxToolsPerTurn"] = MaxToolsPerTurn;
