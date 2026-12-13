@@ -28,6 +28,27 @@ namespace Tau
 
         readonly Config cfg;
 
+        // ---- 計測(ベンチマーク用) ----
+        //
+        // 1 回の RunStream で、LLM を何回呼び、ツールを何回実行し、
+        // どれだけのトークンを使ったかを数える。通常の対話では使わない。
+        public int LlmCalls;
+        public int ToolCalls;
+        public long PromptTokens;
+        public long CompletionTokens;
+        public long CachedTokens;
+        public long TotalTokens;
+
+        public void ResetStats()
+        {
+            LlmCalls = 0;
+            ToolCalls = 0;
+            PromptTokens = 0;
+            CompletionTokens = 0;
+            CachedTokens = 0;
+            TotalTokens = 0;
+        }
+
         public Agent(Config cfg)
         {
             this.cfg = cfg;
@@ -356,6 +377,13 @@ namespace Tau
                         }
                         if (resp.TotalTokens > 0) ctx.LastTotalTokens = resp.TotalTokens;
 
+                        // 計測
+                        LlmCalls++;
+                        PromptTokens += resp.PromptTokens;
+                        CompletionTokens += resp.CompletionTokens;
+                        CachedTokens += resp.CachedTokens;
+                        TotalTokens += resp.TotalTokens;
+
                         if (resp.ToolCalls != null && resp.ToolCalls.Count > 0)
                         {
                             ctx.Messages.Add(AsstWithToolCalls(resp));
@@ -390,6 +418,7 @@ namespace Tau
                                 if (onTool != null) onTool(name, detail);
 
                                 string result;
+                                ToolCalls++;
                                 try { result = ToolExecutor.Execute(name, argsJson, cfg); }
                                 catch (Exception ex) { result = "{\"error\": \"" + Escape(ex.Message) + "\"}"; }
 

@@ -43,6 +43,8 @@ namespace Tau
             bool help = false;
             bool version = false;
             bool selfTest = false;
+            bool bench = false;
+            List<string> benchArgs = new();
             bool selfTestOffline = false;
             bool web = false;
             int webPort = 8080;
@@ -103,6 +105,7 @@ namespace Tau
                 else if (a == "--debug") LlmClient.EnableDebug();
                 else if (a == "--version" || a == "-v") version = true;
                 else if (a == "--test") selfTest = true;
+                else if (a == "--bench") bench = true;
                 else if (a == "--test=offline") { selfTest = true; selfTestOffline = true; }
                 else if (a == "--test-offline") { selfTest = true; selfTestOffline = true; }
                 else if (a == "--pdf2text") toolKind = "pdf";
@@ -149,7 +152,7 @@ namespace Tau
 
             // --audio2text --help はサブコマンドの使い方を出すので、
             // tau 全体のヘルプは出さない(音声は設定を読んだ後に実行する)。
-            if (help && toolKind != "audio") { PrintHelp(); return; }
+            if (help && toolKind != "audio" && !bench) { PrintHelp(); return; }
 
             // 旧バージョンの %APPDATA%\tau にデータがあれば、
             // 新しい %APPDATA%\tau-cli へコピーする(初回のみ)。
@@ -225,6 +228,26 @@ namespace Tau
             if (toolKind == "audio")
             {
                 Environment.ExitCode = RunAudioTool(cfg, toolArgs);
+                return;
+            }
+
+            // --bench: モデルとプロンプトのチューニング用ベンチマーク
+            if (bench)
+            {
+                // --bench より後ろの引数をベンチへ渡す
+                List<string> rest = new();
+                bool after = false;
+                foreach (string raw in args)
+                {
+                    string a = (raw ?? "").Trim();
+                    if (!after)
+                    {
+                        if (a == "--bench") after = true;
+                        continue;
+                    }
+                    rest.Add(raw);
+                }
+                Environment.ExitCode = Bench.Run(cfg, rest);
                 return;
             }
 

@@ -23,6 +23,11 @@ namespace Tau
         public string Content = "";
         public string Reasoning = "";
         public List<object> ToolCalls;
+
+        // 使用量。ベンチマークでトークン量を測るのに使う。
         public int TotalTokens;
+        public int PromptTokens;
+        public int CompletionTokens;
+        public int CachedTokens;      // プロンプトのうちキャッシュに当たった分
     }
 }

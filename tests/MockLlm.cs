@@ -34,6 +34,18 @@ namespace Tau.Tests
         /// </summary>
         public Func<Dictionary<string, object>, IEnumerable<Dictionary<string, object>>> Reply;
 
+        /// <summary>
+        /// usage を送るか。true なら最後に usage 付きのイベントを 1 つ流す
+        /// (実際の API と同じ形)。既定は false で、従来のテストの
+        /// 出力を変えない。
+        /// </summary>
+        public bool SendUsage;
+
+        /// <summary>送る usage の値。</summary>
+        public int UsagePrompt = 120;
+        public int UsageCompletion = 30;
+        public int UsageCached;
+
         /// <summary>HTTP ステータスを強制的に変える(エラー試験用)。0 なら 200。</summary>
         public int ForceStatus;
 
@@ -151,6 +163,33 @@ namespace Tau.Tests
 
             if (!CutOff)
             {
+                // usage は最後のイベントに載る(choices は空)。
+                if (SendUsage)
+                {
+                    Dictionary<string, object> u = new();
+                    u["prompt_tokens"] = UsagePrompt;
+                    u["completion_tokens"] = UsageCompletion;
+                    u["total_tokens"] = UsagePrompt + UsageCompletion;
+                    if (UsageCached > 0)
+                    {
+                        Dictionary<string, object> pd = new();
+                        pd["cached_tokens"] = UsageCached;
+                        u["prompt_tokens_details"] = pd;
+                    }
+
+                    Dictionary<string, object> last = new();
+                    last["id"] = "c";
+                    last["object"] = "chat.completion.chunk";
+                    last["model"] = "m";
+                    last["choices"] = new List<object>();
+                    last["usage"] = u;
+
+                    byte[] ub = Encoding.UTF8.GetBytes(
+                        "data: " + Json.ToString(last) + "\n\n");
+                    o.Write(ub, 0, ub.Length);
+                    o.Flush();
+                }
+
                 byte[] done = Encoding.UTF8.GetBytes("data: [DONE]\n\n");
                 o.Write(done, 0, done.Length);
                 o.Flush();
@@ -231,6 +270,23 @@ namespace Tau.Tests
                     && Json.AsString(m["role"]) == "tool") n++;
             }
             return n;
+        }
+
+        /// <summary>最後のツール結果の本文。</summary>
+        public static string LastToolContent(Dictionary<string, object> req)
+        {
+            if (req == null || !req.ContainsKey("messages")) return "";
+            if (!(req["messages"] is List<object> msgs)) return "";
+
+            string last = "";
+            foreach (object o in msgs)
+            {
+                if (o is Dictionary<string, object> m
+                    && m.ContainsKey("role")
+                    && Json.AsString(m["role"]) == "tool")
+                    last = m.ContainsKey("content") ? Json.AsString(m["content"]) : "";
+            }
+            return last;
         }
 
         /// <summary>受け取ったリクエストを消す。</summary>

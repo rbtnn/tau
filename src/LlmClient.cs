@@ -540,6 +540,9 @@ namespace Tau
             StringBuilder content = new StringBuilder();
             Dictionary<int, StreamAcc> acc = new();
 
+            // 使用量(usage)。ベンチマーク用に控える。
+            int usageTotal = 0, usagePrompt = 0, usageCompletion = 0, usageCached = 0;
+
             try
             {
                 Dbg("connecting: " + cfg.ApiBaseUrl);
@@ -601,7 +604,33 @@ namespace Tau
                                 catch { continue; }
 
                                 Dictionary<string, object> root = parsed as Dictionary<string, object>;
-                                if (root == null || !root.ContainsKey("choices") ||
+                                if (root == null) continue;
+
+                                // 使用量。ストリーミングでは最後のイベントに
+                                // choices が無く usage だけが入ることがあるので、
+                                // choices を見る前に拾っておく。
+                                if (root.ContainsKey("usage")
+                                    && root["usage"] is Dictionary<string, object>)
+                                {
+                                    Dictionary<string, object> uu =
+                                        (Dictionary<string, object>)root["usage"];
+                                    if (uu.ContainsKey("total_tokens"))
+                                        usageTotal = Json.AsInt(uu["total_tokens"]);
+                                    if (uu.ContainsKey("prompt_tokens"))
+                                        usagePrompt = Json.AsInt(uu["prompt_tokens"]);
+                                    if (uu.ContainsKey("completion_tokens"))
+                                        usageCompletion = Json.AsInt(uu["completion_tokens"]);
+                                    if (uu.ContainsKey("prompt_tokens_details")
+                                        && uu["prompt_tokens_details"] is Dictionary<string, object>)
+                                    {
+                                        Dictionary<string, object> pd =
+                                            (Dictionary<string, object>)uu["prompt_tokens_details"];
+                                        if (pd.ContainsKey("cached_tokens"))
+                                            usageCached = Json.AsInt(pd["cached_tokens"]);
+                                    }
+                                }
+
+                                if (!root.ContainsKey("choices") ||
                                     !(root["choices"] is List<object>)) continue;
                                 List<object> choices = (List<object>)root["choices"];
                                 if (choices.Count == 0) continue;
@@ -714,6 +743,10 @@ namespace Tau
             LlmResp r = new LlmResp();
             r.Content = content.ToString();
             r.ToolCalls = (toolCalls.Count > 0) ? toolCalls : null;
+            r.TotalTokens = usageTotal;
+            r.PromptTokens = usagePrompt;
+            r.CompletionTokens = usageCompletion;
+            r.CachedTokens = usageCached;
             return r;
         }
 
