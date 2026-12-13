@@ -45,6 +45,275 @@ namespace Tau.Tests
             return c;
         }
 
+        // ---- 調べ物 ----
+
+        [Fact]
+        public void InvestigateTaskPassesWithTheRightSetting()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type config.yaml app.log server.py" : "cat config.yaml app.log server.py";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "port" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T35-investigate");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void InvestigateTaskFailsWithTheWrongSetting()
+        {
+            // 見当違いの設定名を答えたら不合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type config.yaml app.log server.py" : "cat config.yaml app.log server.py";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "workers" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T35-investigate");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("port", r.Failure);
+        }
+
+        [Fact]
+        public void ConflictTaskPassesWithTheDifferingKey()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type defaults.yaml overrides.yaml" : "cat defaults.yaml overrides.yaml";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "timeout" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T36-conflict");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void ConflictTaskFailsWithTheSameKey()
+        {
+            // 両方で同じ値のキーを答えても不合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type defaults.yaml overrides.yaml" : "cat defaults.yaml overrides.yaml";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "retries" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T36-conflict");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void DependencyTaskPassesWithTheRightOrder()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type util.py store.py main.py" : "cat util.py store.py main.py";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object>
+                    {
+                        ["content"] = "util.py store.py main.py",
+                    });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T37-dependency");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void DependencyTaskFailsWithTheWrongOrder()
+        {
+            // 順序が逆なら不合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type util.py store.py main.py" : "cat util.py store.py main.py";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object>
+                    {
+                        ["content"] = "main.py store.py util.py",
+                    });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T37-dependency");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("order is wrong", r.Failure);
+        }
+
+        // ---- ネットで調べる ----
+
+        [Fact]
+        public void WebLookupTaskPassesWithTheAuthor()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "Natsume Soseki" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T38-web-lookup");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+            Assert.False(r.Skipped);
+        }
+
+        [Fact]
+        public void WebLookupTaskAcceptsTheJapaneseName()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "夏目漱石" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T38-web-lookup");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void WebLookupTaskFailsWithTheWrongAuthor()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "Mori Ogai" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T38-web-lookup");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("Soseki", r.Failure);
+        }
+
+        [Fact]
+        public void WebExtractTaskPassesWithTheYear()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = "curl -s \"https://ja.wikipedia.org/w/api.php"
+                        + "?action=query&list=search&srsearch=HTTP&format=json\"";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "1996" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T39-web-extract");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void WebExtractTaskFailsWithTheWrongYear()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "1989" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T39-web-extract");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("1996", r.Failure);
+        }
+
+        [Fact]
+        public void TasksThatNeedTheNetworkAreMarked()
+        {
+            List<Bench.Task> tasks = Bench.Tasks();
+            Bench.Task lookup = tasks.Find(x => x.Id == "T38-web-lookup");
+            Assert.NotNull(lookup);
+            Assert.True(lookup.NeedsNetwork);
+
+            // ネットワークが要らないタスクは印が付いていない。
+            Bench.Task read = tasks.Find(x => x.Id == "T1-read");
+            Assert.False(read.NeedsNetwork);
+        }
+
         [Fact]
         public void FailuresAreClassified()
         {

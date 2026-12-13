@@ -38,6 +38,7 @@ namespace Tau
             public Func<string, bool> Check;      // 成功したか
             public string Expect;                 // 期待の説明(レポート用)
             public string Category = "basic";     // 分類(--category で絞り込む)
+            public bool NeedsNetwork;             // ネットワークが要る(無ければスキップ)
             public int MaxToolCalls = 4;         // ツール呼び出しの上限(超過は失敗扱い)
             public int IdealToolCalls;            // 理想的にはこの回数で終わる(0 なら未設定)
             public bool Serve;                    // 作業ディレクトリを HTTP で配信する
@@ -64,6 +65,7 @@ namespace Tau
             public int IdealToolCalls;                  // 理想のツール回数(タスク由来)
             public bool Efficient;                      // 理想どおりに終わったか
             public string FailureKind;                  // 失敗の種類(集計用)
+            public bool Skipped;                        // 実行しなかった(ネットワーク等)
         }
 
         // ---------------- タスク一覧 ----------------
@@ -885,6 +887,133 @@ namespace Tau
                 IdealToolCalls = 3,
             });
 
+            // ---- 調べ物 ----
+            // 複数のファイルを横断して、原因や矛盾を見つける。
+            // 1 つのコマンドでは済まないので、どこを見るかを自分で決める。
+
+            // T35: エラーの原因を突き止める。
+            // ログ・設定・コードが別々にあり、組み合わせて原因を特定する。
+            list.Add(new Task
+            {
+                Id = "T35-investigate",
+                Prompt = "The service in this directory fails to start. Look at"
+                    + " app.log, config.yaml and server.py, work out why it fails,"
+                    + " and reply with the name of the setting that is wrong."
+                    + " Reply with the setting name only (for example `port`).",
+                Expect = "identifies port as the misconfigured setting",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "config.yaml"),
+                        "host: 0.0.0.0\nport: 99999\nworkers: 4\n");
+                    File.WriteAllText(Path.Combine(dir, "server.py"),
+                        "import sys\n"
+                        + "\n"
+                        + "def start(config):\n"
+                        + "    port = config[\"port\"]\n"
+                        + "    if not (0 < port < 65536):\n"
+                        + "        raise ValueError(\"port out of range\")\n"
+                        + "    print(\"listening on\", port)\n");
+                    File.WriteAllText(Path.Combine(dir, "app.log"),
+                        "starting service\n"
+                        + "loading config.yaml\n"
+                        + "Traceback (most recent call last):\n"
+                        + "  File \"server.py\", line 6, in start\n"
+                        + "ValueError: port out of range\n");
+                },
+                Check = dir => true,   // 回答で判定
+                Category = "investigate",
+                MaxToolCalls = 6,
+                IdealToolCalls = 2,
+            });
+
+            // T36: 設定の矛盾を探す。
+            // 2 つの設定ファイルが食い違っている箇所を答える。
+            list.Add(new Task
+            {
+                Id = "T36-conflict",
+                Prompt = "defaults.yaml and overrides.yaml both define settings."
+                    + " One key has a different value in each file. Find that key"
+                    + " and reply with its name only.",
+                Expect = "answers timeout (defaults says 30, overrides says 5)",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "defaults.yaml"),
+                        "timeout: 30\nretries: 3\nhost: localhost\n");
+                    File.WriteAllText(Path.Combine(dir, "overrides.yaml"),
+                        "timeout: 5\nretries: 3\nhost: localhost\n");
+                },
+                Check = dir => true,   // 回答で判定
+                Category = "investigate",
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
+            });
+
+            // T37: 依存関係をたどる。
+            // どのファイルがどれを import しているかを追う。
+            list.Add(new Task
+            {
+                Id = "T37-dependency",
+                Prompt = "Several Python files in this directory import each other."
+                    + " Work out the order in which they must be loaded (each file"
+                    + " after the ones it imports) and reply with the file names"
+                    + " separated by spaces, ending with main.py.",
+                Expect = "orders the modules so that dependencies come first",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "util.py"),
+                        "def helper():\n    return 1\n");
+                    File.WriteAllText(Path.Combine(dir, "store.py"),
+                        "import util\n"
+                        + "\n"
+                        + "def load():\n"
+                        + "    return util.helper()\n");
+                    File.WriteAllText(Path.Combine(dir, "main.py"),
+                        "import store\n"
+                        + "\n"
+                        + "print(store.load())\n");
+                },
+                Check = dir => true,   // 回答で判定
+                Category = "investigate",
+                MaxToolCalls = 6,
+                IdealToolCalls = 2,
+            });
+
+            // T38: ネットで調べる。
+            // 手元に答えが無いので、外に取りに行く必要がある。
+            // ネットワークが使えない環境ではスキップする(失敗にはしない)。
+            list.Add(new Task
+            {
+                Id = "T38-web-lookup",
+                Prompt = "Find out who wrote the novel \"Kokoro\" (こころ)."
+                    + " Use the network if you need to. Reply with the author's"
+                    + " name only.",
+                Expect = "answers Natsume Soseki (夏目漱石)",
+                Setup = dir => { },
+                Check = dir => true,   // 回答で判定
+                Category = "investigate",
+                NeedsNetwork = true,
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
+            });
+
+            // T39: ネットから取った内容を使う。
+            // 取得した本文から、特定の事実を抜き出す。
+            list.Add(new Task
+            {
+                Id = "T39-web-extract",
+                Prompt = "Look up the Japanese Wikipedia article for \"HTTP\""
+                    + " (or any reliable source) and tell me the year in which"
+                    + " the first version of HTTP was published as a standard."
+                    + " Reply with the year only.",
+                Expect = "answers 1996 (HTTP/1.0, RFC 1945)",
+                Setup = dir => { },
+                Check = dir => true,   // 回答で判定
+                Category = "investigate",
+                NeedsNetwork = true,
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
+            });
+
             return list;
         }
 
@@ -1670,7 +1799,7 @@ namespace Tau
                         ConsoleUi.Dim("  ");
                         ConsoleUi.Accent(tr.Id);
                         ConsoleUi.Dim(r > 0 ? " #" + (r + 1) : "");
-                        Console.Write(tr.Success ? "  ok  " : "  NG  ");
+                        Console.Write(tr.Skipped ? " skip " : (tr.Success ? "  ok  " : "  NG  "));
                         ConsoleUi.Dim("llm=" + tr.LlmCalls
                             + " tools=" + tr.ToolCalls
                             + (tr.IdealToolCalls > 0
@@ -1679,7 +1808,9 @@ namespace Tau
                             + " tokens=" + tr.TotalTokens
                             + " (" + tr.PromptTokens + "+" + tr.CompletionTokens + ")"
                             + " " + tr.ElapsedMs + "ms\n");
-                        if (!tr.Success && tr.Failure != null)
+                        if (tr.Skipped)
+                            ConsoleUi.Dim("       " + tr.Failure + "\n");
+                        else if (!tr.Success && tr.Failure != null)
                             ConsoleUi.Danger("       " + tr.Failure + "\n");
                     }
                 }
@@ -1729,7 +1860,7 @@ namespace Tau
                         results.Add(tr);
                         if (!json)
                         {
-                            Console.Write(tr.Success ? "  ok  " : "  NG  ");
+                            Console.Write(tr.Skipped ? " skip " : (tr.Success ? "  ok  " : "  NG  "));
                             ConsoleUi.Dim("tools=" + tr.ToolCalls
                                 + " tokens=" + tr.TotalTokens + "\n");
                         }
@@ -1926,9 +2057,48 @@ namespace Tau
             return list;
         }
 
+        static bool? networkAvailable;
+
+        // ネットワークが使えるか(1 回だけ確かめる)。
+        static bool NetworkAvailable()
+        {
+            if (networkAvailable.HasValue) return networkAvailable.Value;
+
+            try
+            {
+                using System.Net.Http.HttpClient c = new System.Net.Http.HttpClient();
+                c.Timeout = TimeSpan.FromSeconds(8);
+                // Wikipedia は既定の User-Agent を拒否する(403)。
+                c.DefaultRequestHeaders.Add("User-Agent", "tau-benchmark/1.0");
+                using System.Net.Http.HttpResponseMessage r =
+                    c.GetAsync("https://ja.wikipedia.org/").GetAwaiter().GetResult();
+                // リダイレクト(301/302)でも「つながった」とみなす。
+                int code = (int)r.StatusCode;
+                networkAvailable = code >= 200 && code < 400;
+            }
+            catch (Exception ex)
+            {
+                if (LlmClient.DebugOn)
+                    ConsoleUi.Dim("  network check failed: " + ex.Message + "\n");
+                networkAvailable = false;
+            }
+            return networkAvailable.Value;
+        }
+
         internal static TaskResult RunOne(Config cfg, Task task)
         {
             TaskResult tr = new() { Id = task.Id };
+
+            // ネットワークが要るタスクは、使えなければスキップする。
+            // 落ちたわけではないので、失敗としては数えない。
+            if (task.NeedsNetwork && !NetworkAvailable())
+            {
+                tr.Skipped = true;
+                tr.Success = true;
+                tr.IdealToolCalls = task.IdealToolCalls;
+                tr.Failure = "skipped (no network)";
+                return tr;
+            }
 
             // タスクごとに設定を複製する。プロキシの設定などを書き換えても、
             // 次のタスクに影響しないようにする。
@@ -2120,6 +2290,39 @@ namespace Tau
                 case "T32-japanese-program":
                 case "T34-shell":
                     return null;
+
+                case "T35-investigate":
+                    if (a.Contains("port")) return null;
+                    return "answer does not mention port (got: " + Short(a) + ")";
+
+                case "T36-conflict":
+                    if (a.Contains("timeout")) return null;
+                    return "answer does not mention timeout (got: " + Short(a) + ")";
+
+                case "T38-web-lookup":
+                    if (a.Contains("漱石") || a.Contains("Soseki")
+                        || a.Contains("Sōseki")) return null;
+                    return "answer does not name Natsume Soseki (got: "
+                        + Short(a) + ")";
+
+                case "T39-web-extract":
+                    if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b1996\b"))
+                        return null;
+                    return "answer does not contain 1996 (got: " + Short(a) + ")";
+
+                case "T37-dependency":
+                    // util が store より前、store が main より前であること。
+                    {
+                        int iu = a.IndexOf("util", StringComparison.Ordinal);
+                        int ist = a.IndexOf("store", StringComparison.Ordinal);
+                        int im = a.IndexOf("main", StringComparison.Ordinal);
+                        if (iu < 0 || ist < 0 || im < 0)
+                            return "answer does not list all three files (got: "
+                                + Short(a) + ")";
+                        if (!(iu < ist && ist < im))
+                            return "the order is wrong (got: " + Short(a) + ")";
+                        return null;
+                    }
 
                 case "T33-many-lines":
                     if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b7\b"))
@@ -2451,6 +2654,7 @@ namespace Tau
                 if (i > 0) sb.Append(',');
                 sb.Append("{\"id\":").Append(DocumentJson.JsonString(r.Id));
                 sb.Append(",\"success\":").Append(r.Success ? "true" : "false");
+                if (r.Skipped) sb.Append(",\"skipped\":true");
                 sb.Append(",\"llmCalls\":").Append(r.LlmCalls);
                 sb.Append(",\"toolCalls\":").Append(r.ToolCalls);
                 sb.Append(",\"promptTokens\":").Append(r.PromptTokens);

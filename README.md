@@ -1051,7 +1051,7 @@ tau --bench --category program        分類ごとに実行する
 ```
 
 分類は `basic` / `context` / `program` / `format` / `network` / `robust` /
-`scale` の 7 つです。全部を回すと 3 分ほどかかるので、
+`scale` / `investigate` の 8 つです。全部を回すと 3 分ほどかかるので、
 確かめたい範囲だけを実行できます。
 
 | タスク | 内容 | 見るもの |
@@ -1090,6 +1090,11 @@ tau --bench --category program        分類ごとに実行する
 | `T32-japanese-program` | 日本語の文字数を数える | バイト数ではなく文字数で数えられるか |
 | `T33-many-lines` | 大量の行から最頻値を答える | 長い出力から要点を取れるか |
 | `T34-shell` | シェルスクリプトを書く（引数・終了コード） | Python 以外でも書けるか |
+| `T35-investigate` | ログ・設定・コードから起動失敗の原因を探す | 複数の材料を組み合わせられるか |
+| `T36-conflict` | 2 つの設定ファイルの矛盾を探す | 食い違いを見つけられるか |
+| `T37-dependency` | import 関係から読み込み順を決める | 依存関係をたどれるか |
+| `T38-web-lookup` | ネットで小説の作者を調べる | **ネット検索を使えるか** |
+| `T39-web-extract` | ネット上の記事から年を抜き出す | 取得した内容を使えるか |
 
 ### ツールの使われ方
 
@@ -1182,17 +1187,38 @@ tau --bench --category program        分類ごとに実行する
   T31-safe           1/1      2       1     1800      40     1840  1/1 (ideal 1)
   T32-japanese-program 1/1      4       3     4000     350     4350  1/1 (ideal 3)
   T33-many-lines     1/1      2       1     1800      40     1840  1/1 (ideal 1)
-  T34-shell          1/1      4       3     4200     300     4500  1/1 (ideal 3)
+  T34-shell          1/1      3       3     3788     351     4139  1/1 (ideal 3)
+  T35-investigate     1/1      2       1     2120      71     2191  1/1 (ideal 2)
+  T36-conflict       1/1      2       1     1864      57     1921  1/1 (ideal 2)
+  T37-dependency     1/1      3       2     3250     169     3419  1/1 (ideal 2)
+  T38-web-lookup     1/1      1       0      867      59      926  1/1 (ideal 1)
+  T39-web-extract     1/1      2       1     5930     323     6253  1/1 (ideal 2)
   ------------------------------------------------------------
-  TOTAL            34/34    103      73   110444    7686   118130
-                                                                   34/33
+  TOTAL            39/39    113      78   124501    8344   132845
+                                                                   39/38
 
   success rate   : 100.0%
-  llm calls      : 103  (avg 3.0)
-  tool mix       : shell 44, write_file 16, read_file 10, edit 3
-  tool calls      : 73  (avg 2.1)
-  total tokens   : 118130  (avg 3474.4)
+  llm calls      : 113  (avg 2.9)
+  tool mix       : shell 50, write_file 16, read_file 9, edit 3
+  tool calls      : 78  (avg 2.0)
+  total tokens   : 132845  (avg 3406.3)
 ```
+
+### ネットで調べる（`T38` / `T39`）
+
+`T38` と `T39` は、手元に答えが無いので外に取りに行く必要があります。
+**専用の検索ツールは無く**、`shell` から `curl` を呼んで取得します。
+
+| タスク | 実際の動き |
+|---|---|
+| `T38-web-lookup` | ツール 0 回。モデルの知識で「夏目漱石」と回答 |
+| `T39-web-extract` | `shell` 1 回。Wikipedia の API を叩いて 1996 を得る |
+
+`T38` は知識で答えられるため、**検索を使うかどうかは分かりません**。
+`T39` は年を正確に出す必要があるので、取得しています。
+
+ネットワークが使えない環境では、これらは**スキップ**します
+（失敗には数えません）。
 
 ### モデルの比較
 
