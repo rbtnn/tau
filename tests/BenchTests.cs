@@ -46,6 +46,71 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void FailuresAreClassified()
+        {
+            // ファイルが違えば "wrong files"。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "out.txt";
+                    a["content"] = "wrong\n";
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T4-create");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Equal("wrong files", r.FailureKind);
+        }
+
+        [Fact]
+        public void WrongAnswersAreClassified()
+        {
+            // 回答が違えば "wrong answer"。
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "WRONG" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T1-read");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Equal("wrong answer", r.FailureKind);
+        }
+
+        [Fact]
+        public void TooManyCallsAreClassified()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                Dictionary<string, object> a = new();
+                a["cmd"] = OperatingSystem.IsWindows()
+                    ? "type notes.txt" : "cat notes.txt";
+                list.Add(MockLlm.ToolCall("c" + n, "shell", Json.ToString(a)));
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T1-read");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Equal("too many calls", r.FailureKind);
+        }
+
+        [Fact]
         public void EveryTaskHasACategory()
         {
             List<Bench.Task> tasks = Bench.Tasks();

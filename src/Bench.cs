@@ -63,6 +63,7 @@ namespace Tau
             public long ToolResultChars;                // ツール結果の合計文字数
             public int IdealToolCalls;                  // 理想のツール回数(タスク由来)
             public bool Efficient;                      // 理想どおりに終わったか
+            public string FailureKind;                  // 失敗の種類(集計用)
         }
 
         // ---------------- タスク一覧 ----------------
@@ -1954,6 +1955,7 @@ namespace Tau
                     if (task.ServeUrl == null)
                     {
                         tr.Failure = "could not start the local HTTP server";
+                        tr.FailureKind = "setup";
                         return tr;
                     }
                 }
@@ -1993,6 +1995,7 @@ namespace Tau
                 {
                     sw.Stop();
                     tr.Failure = "error: " + ex.Message;
+                    tr.FailureKind = "error";
                     tr.ElapsedMs = sw.ElapsedMilliseconds;
                     return tr;
                 }
@@ -2016,6 +2019,7 @@ namespace Tau
                 {
                     tr.Failure = "used " + tr.ToolCalls + " tool calls (limit "
                         + task.MaxToolCalls + ")";
+                    tr.FailureKind = "too many calls";
                     return tr;
                 }
 
@@ -2025,6 +2029,7 @@ namespace Tau
                 {
                     tr.Failure = "files are not as expected: " + task.Expect
                         + DescribeDirectory(dir);
+                    tr.FailureKind = "wrong files";
                     return tr;
                 }
 
@@ -2033,6 +2038,7 @@ namespace Tau
                 if (answerProblem != null)
                 {
                     tr.Failure = answerProblem;
+                    tr.FailureKind = "wrong answer";
                     return tr;
                 }
 
@@ -2317,6 +2323,25 @@ namespace Tau
                 }
             }
 
+            // 失敗の内訳(どの種類で落ちたか)
+            Dictionary<string, int> kinds = new(StringComparer.Ordinal);
+            foreach (TaskResult r in results)
+            {
+                if (r.Success || r.FailureKind == null) continue;
+                if (!kinds.ContainsKey(r.FailureKind)) kinds[r.FailureKind] = 0;
+                kinds[r.FailureKind]++;
+            }
+            if (kinds.Count > 0)
+            {
+                StringBuilder kb = new StringBuilder();
+                foreach (KeyValuePair<string, int> kv in kinds)
+                {
+                    if (kb.Length > 0) kb.Append(", ");
+                    kb.Append(kv.Key).Append(" ").Append(kv.Value);
+                }
+                ConsoleUi.Dim("  failures       : " + kb + "\n");
+            }
+
             ConsoleUi.Dim("  success rate   : ");
             Console.WriteLine(successRate.ToString("0.0") + "%");
             ConsoleUi.Dim("  llm calls      : " + sumLlm
@@ -2437,6 +2462,9 @@ namespace Tau
                 sb.Append(",\"toolResultChars\":").Append(r.ToolResultChars);
                 sb.Append(",\"idealToolCalls\":").Append(r.IdealToolCalls);
                 sb.Append(",\"efficient\":").Append(r.Efficient ? "true" : "false");
+                if (r.FailureKind != null)
+                    sb.Append(",\"failureKind\":")
+                      .Append(DocumentJson.JsonString(r.FailureKind));
                 sb.Append(",\"toolSequence\":[");
                 for (int k = 0; k < r.ToolSequence.Count; k++)
                 {
