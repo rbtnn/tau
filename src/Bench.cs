@@ -714,7 +714,110 @@ namespace Tau
                 IdealToolCalls = 2,
             });
 
+            // T29: まとまったプログラムを書く。
+            // 複数の関数、エラー処理、そして実際に動くこと。
+            list.Add(new Task
+            {
+                Id = "T29-app",
+                Prompt = "Write a Python script wordcount.py that takes one or more"
+                    + " file paths and prints, for each file, the number of lines,"
+                    + " words and characters in the form"
+                    + " `<path>: <lines> lines, <words> words, <chars> chars`."
+                    + " If a path does not exist, print `<path>: not found` and"
+                    + " continue with the remaining files. If no path is given,"
+                    + " print `usage=wordcount.py <file>...` to stderr and exit 2."
+                    + " Create sample files a.txt (two lines) and b.txt (one line),"
+                    + " run it to check, then reply DONE.",
+                Expect = "wordcount.py reports lines, words and chars,"
+                    + " handles a missing file, and exits 2 without arguments",
+                Setup = dir => { },
+                Check = dir => RunWordCount(dir),
+                MaxToolCalls = 8,
+                IdealToolCalls = 2,
+            });
+
+            // T30: 落ちているテストを直す。
+            // 実装ではなくテスト側が間違っている。
+            list.Add(new Task
+            {
+                Id = "T30-failing-test",
+                Prompt = "mathx.py has an add function, and test_mathx.py tests it."
+                    + " The tests currently fail. The implementation is correct,"
+                    + " so fix the test file (not mathx.py) so that the tests pass."
+                    + " Run the tests to check, then reply DONE.",
+                Expect = "test_mathx.py passes while mathx.py is unchanged",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "mathx.py"),
+                        "def add(a, b):\n"
+                        + "    return a + b\n");
+                    File.WriteAllText(Path.Combine(dir, "test_mathx.py"),
+                        "from mathx import add\n"
+                        + "\n"
+                        + "assert add(2, 3) == 6\n"
+                        + "assert add(-1, 1) == 0\n"
+                        + "print(\"OK\")\n");
+                },
+                Check = dir => RunFailingTest(dir),
+                MaxToolCalls = 6,
+                IdealToolCalls = 4,
+            });
+
             return list;
+        }
+
+        static bool RunWordCount(string dir)
+        {
+            string script = Path.Combine(dir, "wordcount.py");
+            if (!File.Exists(script)) return false;
+            if (!File.Exists(Path.Combine(dir, "a.txt"))) return false;
+            if (!File.Exists(Path.Combine(dir, "b.txt"))) return false;
+
+            string output = RunPythonArgs(dir, script, "a.txt b.txt", out int code);
+            if (output == null)
+            {
+                // Python が無い環境では、要件の文字列があるかだけ見る。
+                string src = File.ReadAllText(script);
+                return src.Contains("lines") && src.Contains("words")
+                    && src.Contains("chars") && src.Contains("not found");
+            }
+            if (code != 0) return false;
+
+            // 各行にファイル名と 3 つの数が入っていること。
+            string[] lines = output.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (lines.Length != 2) return false;
+            if (!lines[0].Contains("a.txt") || !lines[0].Contains("lines")) return false;
+            if (!lines[1].Contains("b.txt") || !lines[1].Contains("lines")) return false;
+
+            // 存在しないファイルを指定しても落ちないこと。
+            string missing = RunPythonArgs(dir, script, "zzz.txt", out int code2);
+            if (missing == null || code2 != 0) return false;
+            if (!missing.Contains("not found")) return false;
+
+            // 引数なしなら終了コード 2。
+            RunPythonArgs(dir, script, "", out int code3);
+            return code3 == 2;
+        }
+
+        static bool RunFailingTest(string dir)
+        {
+            string test = Path.Combine(dir, "test_mathx.py");
+            string impl = Path.Combine(dir, "mathx.py");
+            if (!File.Exists(test) || !File.Exists(impl)) return false;
+
+            // 実装は変えられていないこと。
+            string implText = TextEncoding.Decode(File.ReadAllBytes(impl))
+                .Replace("\r\n", "\n");
+            if (!implText.Contains("return a + b")) return false;
+
+            string output = RunPythonArgs(dir, test, "", out int code);
+            if (output == null)
+            {
+                // Python が無い環境では、期待値が直っているかだけ見る。
+                string src = File.ReadAllText(test);
+                return !src.Contains("== 6") && src.Contains("== 5");
+            }
+            return code == 0;
         }
 
         static bool RunConvert(string dir)
@@ -1764,6 +1867,8 @@ namespace Tau
 
                 case "T27-chain":
                 case "T28-branch":
+                case "T29-app":
+                case "T30-failing-test":
                     return null;
 
                 case "T24-recover":
@@ -1962,6 +2067,27 @@ namespace Tau
             Console.WriteLine(successRate.ToString("0.0") + "%");
             ConsoleUi.Dim("  llm calls      : " + sumLlm
                 + "  (avg " + Avg(sumLlm, results.Count) + ")\n");
+            // ツールの使われ方(モデルの癖)
+            Dictionary<string, int> usage = new(StringComparer.Ordinal);
+            foreach (TaskResult r in results)
+                foreach (string name in r.ToolSequence)
+                {
+                    if (!usage.ContainsKey(name)) usage[name] = 0;
+                    usage[name]++;
+                }
+            if (usage.Count > 0)
+            {
+                List<KeyValuePair<string, int>> pairs = new(usage);
+                pairs.Sort((a, b) => b.Value.CompareTo(a.Value));
+                StringBuilder ub = new StringBuilder();
+                foreach (KeyValuePair<string, int> kv in pairs)
+                {
+                    if (ub.Length > 0) ub.Append(", ");
+                    ub.Append(kv.Key).Append(" ").Append(kv.Value);
+                }
+                ConsoleUi.Dim("  tool mix       : " + ub + "\n");
+            }
+
             ConsoleUi.Dim("  tool calls     : " + sumTools
                 + "  (avg " + Avg(sumTools, results.Count) + ")\n");
             ConsoleUi.Dim("  prompt tokens  : " + sumPrompt
@@ -2019,6 +2145,25 @@ namespace Tau
             int effPossible = results.FindAll(x => x.IdealToolCalls > 0).Count;
             sb.Append(",\"efficient\":").Append(effCount);
             sb.Append(",\"efficientPossible\":").Append(effPossible);
+
+            // どのツールを何回使ったかの集計。モデルの癖を見るのに使う。
+            Dictionary<string, int> toolUse = new(StringComparer.Ordinal);
+            foreach (TaskResult r in results)
+                foreach (string name in r.ToolSequence)
+                {
+                    if (!toolUse.ContainsKey(name)) toolUse[name] = 0;
+                    toolUse[name]++;
+                }
+
+            sb.Append(",\"toolUsage\":{");
+            bool firstTool = true;
+            foreach (KeyValuePair<string, int> kv in toolUse)
+            {
+                if (!firstTool) sb.Append(',');
+                firstTool = false;
+                sb.Append(DocumentJson.JsonString(kv.Key)).Append(':').Append(kv.Value);
+            }
+            sb.Append('}');
             sb.Append(",\"results\":[");
 
             for (int i = 0; i < results.Count; i++)

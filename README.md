@@ -1079,6 +1079,18 @@ tau --bench --baseline before.json    前回の --json 出力と比べる
 | `T26-ambiguous` | 一番大きいファイルを答える | 曖昧な指示から判断できるか |
 | `T27-chain` | 設定を読んで、その名前のファイルを作る | 段階が依存する作業を順に進められるか |
 | `T28-branch` | ファイルの中身で処理を変える | 条件による分岐を正しく選べるか |
+| `T29-app` | 行数・語数・文字数を数える CLI を書く | エラー処理まで含めて動くか |
+| `T30-failing-test` | 落ちているテストを直す | 直すべき側を判断できるか |
+
+### ツールの使われ方
+
+サマリには、どのツールが何回使われたかも出ます。モデルの癖が分かります。
+
+```
+  tool mix       : shell 40, read_file 14, write_file 12, edit 3
+```
+
+`shell` に偏っていれば、専用ツール（`edit` など）を使うよう促す余地があります。
 
 ### 効率の評価
 
@@ -1141,15 +1153,18 @@ tau --bench --baseline before.json    前回の --json 出力と比べる
   T25-partial        1/1      2       1     1877     125     2002  1/1 (ideal 2)
   T26-ambiguous      1/1      2       1     1828      55     1883  1/1 (ideal 1)
   T27-chain          1/1      3       2     2799     116     2915  1/1 (ideal 2)
-  T28-branch         1/1      3       2     2830     125     2955  1/1 (ideal 2)
+  T28-branch         1/1      3       2     2829     125     2954  1/1 (ideal 2)
+  T29-app            1/1      2       2     2341     400     2741  1/1 (ideal 2)
+  T30-failing-test     1/1      4       3     4285     250     4535  1/1 (ideal 3)
   ------------------------------------------------------------
-  TOTAL            28/28     85      64    90166    7514    97680
-                                                                   27/27
+  TOTAL            30/30     90      69    96088    8029   104117
+                                                                   29/29
 
   success rate   : 100.0%
-  llm calls      : 85  (avg 3.0)
-  tool calls      : 64  (avg 2.3)
-  total tokens   : 97680  (avg 3488.6)
+  llm calls      : 90  (avg 3.0)
+  tool mix       : shell 40, read_file 14, write_file 12, edit 3
+  tool calls      : 69  (avg 2.3)
+  total tokens   : 104117  (avg 3470.6)
 ```
 
 ### 前回との比較

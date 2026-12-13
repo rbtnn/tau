@@ -1060,6 +1060,234 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void JsonIncludesTheToolUsage()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type notes.txt" : "cat notes.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "ALPHA-42" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T1-read");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+            Assert.Contains("shell", r.ToolSequence);
+            Assert.Single(r.ToolSequence);
+        }
+
+        [Fact]
+        public void ToolSequenceIsEmptyWhenNoToolIsUsed()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "51" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T7-direct");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+            Assert.Empty(r.ToolSequence);
+        }
+
+        [Fact]
+        public void AppTaskFailsWithoutTheScript()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "DONE" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T29-app");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void AppTaskPassesWithAConformingScript()
+        {
+            string script =
+                "import sys\n"
+                + "if len(sys.argv) < 2:\n"
+                + "    print('usage=wordcount.py <file>...', file=sys.stderr)\n"
+                + "    sys.exit(2)\n"
+                + "for path in sys.argv[1:]:\n"
+                + "    try:\n"
+                + "        with open(path) as f:\n"
+                + "            text = f.read()\n"
+                + "    except FileNotFoundError:\n"
+                + "        print(path + ': not found')\n"
+                + "        continue\n"
+                + "    lines = text.count('\\n')\n"
+                + "    words = len(text.split())\n"
+                + "    chars = len(text)\n"
+                + "    print(path + ': ' + str(lines) + ' lines, '"
+                + " + str(words) + ' words, ' + str(chars) + ' chars')\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "wordcount.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "a.txt";
+                    a["content"] = "one two\nthree\n";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else if (n == 2)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "b.txt";
+                    a["content"] = "four\n";
+                    list.Add(MockLlm.ToolCall("c3", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T29-app");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void AppTaskFailsWhenTheMissingFileIsNotHandled()
+        {
+            // 存在しないファイルで例外を投げるスクリプトは不合格。
+            string script =
+                "import sys\n"
+                + "if len(sys.argv) < 2:\n"
+                + "    print('usage=wordcount.py <file>...', file=sys.stderr)\n"
+                + "    sys.exit(2)\n"
+                + "for path in sys.argv[1:]:\n"
+                + "    with open(path) as f:\n"
+                + "        text = f.read()\n"
+                + "    lines = text.count('\\n')\n"
+                + "    words = len(text.split())\n"
+                + "    chars = len(text)\n"
+                + "    print(path + ': ' + str(lines) + ' lines, '"
+                + " + str(words) + ' words, ' + str(chars) + ' chars')\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "wordcount.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "a.txt";
+                    a["content"] = "one two\nthree\n";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else if (n == 2)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "b.txt";
+                    a["content"] = "four\n";
+                    list.Add(MockLlm.ToolCall("c3", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T29-app");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void FailingTestTaskFailsWhenTheImplementationIsChanged()
+        {
+            // 実装を変えてテストを通すのは不合格(指示に反する)。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "mathx.py";
+                    a["content"] = "def add(a, b):\n    return 6\n";
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T30-failing-test");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void FailingTestTaskPassesWhenTheTestIsFixed()
+        {
+            // テスト側の期待値を直せば合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "test_mathx.py";
+                    a["oldText"] = "add(2, 3) == 6";
+                    a["newText"] = "add(2, 3) == 5";
+                    list.Add(MockLlm.ToolCall("c1", "edit", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T30-failing-test");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
         public void FailureShowsWhatIsOnDisk()
         {
             // 失敗したときに、作業ディレクトリの様子が分かること。
