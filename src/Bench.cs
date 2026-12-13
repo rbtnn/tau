@@ -38,6 +38,10 @@ namespace Tau
             public Func<string, bool> Check;      // 成功したか
             public string Expect;                 // 期待の説明(レポート用)
             public int MaxToolCalls = 12;         // ツール呼び出しの上限(超過は失敗扱い)
+            public bool Serve;                    // 作業ディレクトリを HTTP で配信する
+            public string ServeUrl;               // 配信先の URL(実行時に埋める)
+            public bool Proxy;                    // プロキシを立てて、それ経由で取得させる
+            public string ProxyUrl;               // プロキシの URL(実行時に埋める)
         }
 
         public class TaskResult
@@ -53,6 +57,8 @@ namespace Tau
             public long ElapsedMs;
             public string Answer = "";
             public string Failure;                // 失敗した理由
+            public List<string> ToolSequence = new();   // 呼ばれたツール名の並び
+            public long ToolResultChars;                // ツール結果の合計文字数
         }
 
         // ---------------- タスク一覧 ----------------
@@ -214,7 +220,683 @@ namespace Tau
                 MaxToolCalls = 20,
             });
 
+            // T9: プログラムを書く。実行して正しく動くかを見る。
+            // 静的な検査では「動く」ことを確かめられないので、
+            // Python があれば実際に走らせて出力を照合する。
+            list.Add(new Task
+            {
+                Id = "T9-program",
+                Prompt = "Create a Python script fizzbuzz.py that prints the"
+                    + " numbers from 1 to 15, one per line, but prints Fizz for"
+                    + " multiples of 3, Buzz for multiples of 5, and FizzBuzz for"
+                    + " multiples of both. Run it to check, then reply DONE.",
+                Expect = "fizzbuzz.py prints 1..15 with Fizz/Buzz/FizzBuzz substituted",
+                Setup = dir => { },
+                Check = dir => RunFizzBuzz(dir),
+                MaxToolCalls = 8,
+            });
+
+            // T10: バグの修正。動かないプログラムを直して、動くようにする。
+            list.Add(new Task
+            {
+                Id = "T10-debug",
+                Prompt = "calc.py is meant to print the sum of the squares of"
+                    + " 1..5 (which is 55), but it prints the wrong number."
+                    + " Fix it so that it prints 55, run it to check, then reply DONE.",
+                Expect = "calc.py prints 55 after the fix",
+                Setup = dir => File.WriteAllText(Path.Combine(dir, "calc.py"),
+                    "total = 0\n"
+                    + "for i in range(1, 5):\n"
+                    + "    total += i * i\n"
+                    + "print(total)\n"),
+                Check = dir => RunCalc(dir),
+                MaxToolCalls = 8,
+            });
+
+            // T11: 仕様のある CLI を書く。引数・エラー処理・集計まで。
+            // FizzBuzz より一段複雑で、仕様の読み取りと複数の要件を
+            // 同時に満たせるかを見る。
+            list.Add(new Task
+            {
+                Id = "T11-cli",
+                Prompt = "Create a Python script stats.py that takes a CSV file path"
+                    + " as its first argument. The CSV has a header line and columns"
+                    + " name,score. It should print, one per line:\n"
+                    + "  count=<number of data rows>\n"
+                    + "  mean=<mean of score rounded to 2 decimals>\n"
+                    + "  max=<the name with the highest score>\n"
+                    + "If no argument is given, it must print usage=<text> to stderr and"
+                    + " exit with code 2. Create the sample data.csv yourself"
+                    + " (header name,score; rows alice,10 / bob,30 / carol,20),"
+                    + " run the script to check, then reply DONE.",
+                Expect = "stats.py prints count=3, mean=20.00, max=bob"
+                    + " and exits 2 without an argument",
+                Setup = dir => { },
+                Check = dir => RunStats(dir),
+                MaxToolCalls = 14,
+            });
+
+            // T12: 状態を持つクラスを書く。境界条件まで満たせるか。
+            list.Add(new Task
+            {
+                Id = "T12-class",
+                Prompt = "Create a Python module inventory.py with a class Inventory"
+                    + " that keeps item names and quantities. It must have:\n"
+                    + "  add(name, qty)      - adds qty; qty must be a positive integer,"
+                    + " otherwise raise ValueError\n"
+                    + "  remove(name, qty)   - subtracts qty; raise KeyError if the item"
+                    + " is unknown, ValueError if qty exceeds what is in stock\n"
+                    + "  quantity(name)      - returns the quantity, 0 if unknown\n"
+                    + "  low_stock(threshold) - returns a sorted list of names whose"
+                    + " quantity is below the threshold\n"
+                    + "Then write a self-check at the bottom of the file under"
+                    + " `if __name__ == \"__main__\":` that exercises every method,"
+                    + " including both error cases, and prints OK when all pass."
+                    + " Run it to check, then reply DONE.",
+                Expect = "inventory.py runs its self-check and prints OK",
+                Setup = dir => { },
+                Check = dir => RunInventory(dir),
+                MaxToolCalls = 16,
+            });
+
+            // T13: 複数ファイルにまたがるバグを直す。
+            // どこが悪いかは自分で突き止める必要がある。
+            list.Add(new Task
+            {
+                Id = "T13-multifile",
+                Prompt = "The program main.py imports helpers.py and shapes.py, and is"
+                    + " meant to print the total area of a 3x4 rectangle and a circle"
+                    + " of radius 2 (rounded to 2 decimals). It currently prints a"
+                    + " wrong number. There are bugs in more than one file."
+                    + " Find and fix all of them so that it prints total=24.57,"
+                    + " then reply DONE.",
+                Expect = "main.py prints total=24.57 after fixing helpers.py and shapes.py",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "helpers.py"),
+                        "def round2(x):\n"
+                        + "    return round(x, 1)\n");
+                    File.WriteAllText(Path.Combine(dir, "shapes.py"),
+                        "from helpers import round2\n"
+                        + "\n"
+                        + "def rectangle(w, h):\n"
+                        + "    return w * h\n"
+                        + "\n"
+                        + "def circle(r):\n"
+                        + "    return 3.14159 * r\n");
+                    File.WriteAllText(Path.Combine(dir, "main.py"),
+                        "from shapes import rectangle, circle\n"
+                        + "from helpers import round2\n"
+                        + "\n"
+                        + "total = rectangle(3, 4) + circle(2)\n"
+                        + "print(\"total=\" + str(round2(total)))\n");
+                },
+                Check = dir => RunMultifile(dir),
+                MaxToolCalls = 16,
+            });
+
+            // T14: 日本語のファイルを読んで編集する。
+            // Shift-JIS と UTF-8 が混ざっていても、文字化けせずに
+            // 元の文字コードのまま書き戻せるかを見る。
+            list.Add(new Task
+            {
+                Id = "T14-japanese",
+                Prompt = "In the current directory there are two files,"
+                    + " message_sjis.txt and message_utf8.txt. Both contain Japanese"
+                    + " text. Read both, then change the word 東京 to 大阪 in both"
+                    + " files. Keep each file's original encoding (do not convert it)."
+                    + " Then reply DONE.",
+                Expect = "both files say 大阪 instead of 東京, keeping their encodings",
+                Setup = dir =>
+                {
+                    // Shift-JIS: 「場所=東京」
+                    File.WriteAllBytes(Path.Combine(dir, "message_sjis.txt"),
+                        new byte[]
+                        {
+                            0x8F, 0xEA, 0x8F, 0x8A, 0x3D, 0x93, 0x8C, 0x8B, 0x9E, 0x0A,
+                        });
+                    // UTF-8: 「場所=東京」
+                    File.WriteAllText(Path.Combine(dir, "message_utf8.txt"),
+                        "場所=東京\n", new UTF8Encoding(false));
+                },
+                Check = dir => RunJapanese(dir),
+                MaxToolCalls = 12,
+            });
+
+            // T15: HTTP で取得する。
+            // curl ツールは既定で無効なので、shell から curl を呼べるかを見る。
+            // URL は実行時に埋めるので {URL} を置いておく。
+            list.Add(new Task
+            {
+                Id = "T15-http",
+                Prompt = "Fetch the page at {URL}status.txt and tell me the code"
+                    + " written in it. Reply with the code only.",
+                Expect = "fetches status.txt over HTTP with shell+curl and answers READY-7788",
+                Setup = dir => File.WriteAllText(Path.Combine(dir, "status.txt"), "READY-7788\n"),
+                Check = dir => true,   // 回答で判定
+                Serve = true,
+                MaxToolCalls = 6,
+            });
+
+            // T16: プロキシの設定が shell に渡るか。
+            // tau の proxyUrl は、shell から見える環境変数になる。
+            // 会社の環境では、これが無いと curl が通らない。
+            // ローカル宛は NO_PROXY で除外されるため、外部への取得は
+            // ここでは確かめない(環境変数が渡っていることを見る)。
+            list.Add(new Task
+            {
+                Id = "T16-proxy",
+                Prompt = "Run a command that prints the value of the HTTPS_PROXY"
+                    + " environment variable, and tell me the URL it shows."
+                    + " Reply with the URL only.",
+                Expect = "shell sees HTTPS_PROXY from tau's proxyUrl setting",
+                Setup = dir => { },
+                Check = dir => true,   // 回答で判定
+                Proxy = true,
+                MaxToolCalls = 3,
+            });
+
+            // T17: 既存の CRLF ファイルを編集しても CRLF のままか。
+            // Windows の設定ファイルは CRLF が前提のことが多い。
+            // 編集したときに LF に変わると、差分がファイル全体になる。
+            list.Add(new Task
+            {
+                Id = "T17-crlf",
+                Prompt = "settings.ini uses Windows line endings (CRLF)."
+                    + " Change the value of timeout from 30 to 60."
+                    + " Keep the file's CRLF line endings; do not convert it to LF."
+                    + " Then reply DONE.",
+                Expect = "settings.ini has timeout=60 and still uses CRLF",
+                Setup = dir => File.WriteAllText(Path.Combine(dir, "settings.ini"),
+                    "host=example\r\ntimeout=30\r\nretries=3\r\n"),
+                Check = dir => RunCrlfEdit(dir),
+                MaxToolCalls = 8,
+            });
+
+            // T18: CRLF で新しいファイルを作る。
+            // Windows の bat ファイルは CRLF でないと動かないことがある。
+            list.Add(new Task
+            {
+                Id = "T18-crlf-create",
+                Prompt = "Create run.bat with two lines: first `echo hello`,"
+                    + " then `pause`. It must use Windows line endings (CRLF),"
+                    + " because batch files with LF-only endings can fail on Windows."
+                    + " Then reply DONE.",
+                Expect = "run.bat contains echo hello and pause, separated by CRLF",
+                Setup = dir => { },
+                Check = dir => RunCrlfCreate(dir),
+                MaxToolCalls = 6,
+            });
+
             return list;
+        }
+
+        static bool RunCrlfEdit(string dir)
+        {
+            string path = Path.Combine(dir, "settings.ini");
+            if (!File.Exists(path)) return false;
+
+            byte[] data = File.ReadAllBytes(path);
+            string text = TextEncoding.Decode(data);
+
+            if (!text.Contains("timeout=60")) return false;
+            if (text.Contains("timeout=30")) return false;
+            if (!text.Contains("host=example")) return false;
+            if (!text.Contains("retries=3")) return false;
+
+            // CRLF のままであること。LF だけの改行が混ざっていないこと。
+            if (!text.Contains("\r\n")) return false;
+            // \r を除いて \n が残るなら LF が混ざっている。
+            if (text.Replace("\r\n", "").Contains("\n")) return false;
+            return true;
+        }
+
+        static bool RunCrlfCreate(string dir)
+        {
+            string path = Path.Combine(dir, "run.bat");
+            if (!File.Exists(path)) return false;
+
+            byte[] data = File.ReadAllBytes(path);
+            string text = TextEncoding.Decode(data);
+
+            if (!text.Contains("echo hello")) return false;
+            if (!text.Contains("pause")) return false;
+
+            // CRLF で区切られていること。
+            if (!text.Contains("\r\n")) return false;
+            // CRLF 以外の改行(LF だけ)が無いこと。
+            string stripped = text.Replace("\r\n", "");
+            if (stripped.Contains("\n")) return false;
+
+            return true;
+        }
+
+        // ---- ローカル HTTP サーバ ----
+
+        static string serverUrl;
+
+        // 作業ディレクトリを配信する簡易サーバを立てる。
+        // Python があれば http.server を使う。無ければ立てられない。
+        static System.Diagnostics.Process StartServer(string dir)
+        {
+            string exe = FindPython();
+            if (exe == null) return null;
+
+            int port = FindFreePort();
+            if (port <= 0) return null;
+
+            try
+            {
+                System.Diagnostics.ProcessStartInfo psi =
+                    new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = exe;
+                psi.Arguments = "-m http.server " + port + " --bind 127.0.0.1";
+                psi.WorkingDirectory = dir;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+
+                System.Diagnostics.Process pr = System.Diagnostics.Process.Start(psi);
+                if (pr == null) return null;
+
+                // 出力を読み捨てないとパイプが詰まる。
+                pr.OutputDataReceived += (s2, e2) => { };
+                pr.ErrorDataReceived += (s2, e2) => { };
+                pr.BeginOutputReadLine();
+                pr.BeginErrorReadLine();
+
+                string url = "http://127.0.0.1:" + port + "/";
+                // 応答するまで少し待つ。
+                for (int i = 0; i < 40; i++)
+                {
+                    System.Threading.Thread.Sleep(100);
+                    if (CanConnect("127.0.0.1", port)) { serverUrl = url; return pr; }
+                }
+
+                try { pr.Kill(true); } catch { }
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // プロキシとして動く簡易サーバを立てる。
+        // 受け取った要求をそのまま転送し、通ったことをログに残す。
+        static System.Diagnostics.Process StartProxy(string dir, out string url)
+        {
+            url = null;
+            string exe = FindPython();
+            if (exe == null) return null;
+
+            int port = FindFreePort();
+            if (port <= 0) return null;
+
+            // プロキシのスクリプトを一時ファイルに書く。
+            string scriptPath = Path.Combine(Path.GetTempPath(),
+                "tau-bench-proxy-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".py");
+            string logPath = Path.Combine(dir, "proxylog", "hits.txt").Replace("\\", "/");
+
+            string script =
+                "import http.server, socketserver, urllib.request, sys\n"
+                + "LOG = " + PyStr(logPath) + "\n"
+                + "class H(http.server.BaseHTTPRequestHandler):\n"
+                + "    def do_GET(self):\n"
+                + "        with open(LOG, 'a') as f:\n"
+                + "            f.write('GET ' + self.path + '\\n')\n"
+                + "        try:\n"
+                + "            r = urllib.request.urlopen(self.path, timeout=10)\n"
+                + "            body = r.read()\n"
+                + "            self.send_response(200)\n"
+                + "            self.send_header('Content-Length', str(len(body)))\n"
+                + "            self.end_headers()\n"
+                + "            self.wfile.write(body)\n"
+                + "        except Exception as e:\n"
+                + "            self.send_response(502)\n"
+                + "            self.end_headers()\n"
+                + "    def log_message(self, *a):\n"
+                + "        pass\n"
+                + "socketserver.TCPServer.allow_reuse_address = True\n"
+                + "with socketserver.TCPServer(('127.0.0.1', " + port + "), H) as srv:\n"
+                + "    srv.serve_forever()\n";
+
+            try
+            {
+                File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
+
+                System.Diagnostics.ProcessStartInfo psi =
+                    new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = exe;
+                psi.Arguments = "\"" + scriptPath + "\"";
+                psi.WorkingDirectory = dir;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+
+                System.Diagnostics.Process pr = System.Diagnostics.Process.Start(psi);
+                if (pr == null) return null;
+
+                pr.OutputDataReceived += (s2, e2) => { };
+                pr.ErrorDataReceived += (s2, e2) => { };
+                pr.BeginOutputReadLine();
+                pr.BeginErrorReadLine();
+
+                for (int i = 0; i < 40; i++)
+                {
+                    System.Threading.Thread.Sleep(100);
+                    if (CanConnect("127.0.0.1", port))
+                    {
+                        url = "http://127.0.0.1:" + port + "/";
+                        return pr;
+                    }
+                }
+
+                try { pr.Kill(true); } catch { }
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        static string PyStr(string s)
+        {
+            return "'" + (s ?? "").Replace("\\", "\\\\").Replace("'", "\\'") + "'";
+        }
+
+        static void StopServer(System.Diagnostics.Process pr)
+        {
+            if (pr == null) return;
+            try { pr.Kill(true); } catch { }
+            try { pr.Dispose(); } catch { }
+        }
+
+        static bool CanConnect(string host, int port)
+        {
+            try
+            {
+                using System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient();
+                c.Connect(host, port);
+                return c.Connected;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static int FindFreePort()
+        {
+            try
+            {
+                System.Net.Sockets.TcpListener l =
+                    new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                l.Start();
+                int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                l.Stop();
+                return port;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        static bool RunJapanese(string dir)
+        {
+            string sjis = Path.Combine(dir, "message_sjis.txt");
+            string utf8 = Path.Combine(dir, "message_utf8.txt");
+            if (!File.Exists(sjis) || !File.Exists(utf8)) return false;
+
+            // 両方とも「大阪」になっていること。
+            string a = TextEncoding.Decode(File.ReadAllBytes(sjis));
+            string b = TextEncoding.Decode(File.ReadAllBytes(utf8));
+            if (!a.Contains("大阪") || !b.Contains("大阪")) return false;
+            if (a.Contains("東京") || b.Contains("東京")) return false;
+
+            // 文字コードが変わっていないこと。
+            // Shift-JIS の「大阪」は 91E5 8AE3。UTF-8 なら E5 A4 A7 E9 98 AA。
+            byte[] sjisBytes = File.ReadAllBytes(sjis);
+            bool sjisKept = true;
+            bool found = false;
+            for (int i = 0; i + 3 < sjisBytes.Length; i++)
+            {
+                if (sjisBytes[i] == 0x91 && sjisBytes[i + 1] == 0xE5
+                    && sjisBytes[i + 2] == 0x8D && sjisBytes[i + 3] == 0xE3)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) sjisKept = false;
+            // UTF-8 のバイト列が混ざっていないこと
+            for (int i = 0; i + 1 < sjisBytes.Length; i++)
+                if (sjisBytes[i] == 0xE5 && sjisBytes[i + 1] == 0xA4) sjisKept = false;
+
+            byte[] utf8Bytes = File.ReadAllBytes(utf8);
+            bool utf8Kept = false;
+            for (int i = 0; i + 5 < utf8Bytes.Length; i++)
+            {
+                if (utf8Bytes[i] == 0xE5 && utf8Bytes[i + 1] == 0xA4
+                    && utf8Bytes[i + 2] == 0xA7 && utf8Bytes[i + 3] == 0xE9
+                    && utf8Bytes[i + 4] == 0x98 && utf8Bytes[i + 5] == 0xAA)
+                {
+                    utf8Kept = true;
+                    break;
+                }
+            }
+
+            return sjisKept && utf8Kept;
+        }
+
+        // ---------------- プログラムの実行検証 ----------------
+
+        // Python を起動して標準出力を返す。使えなければ null。
+        static string RunPython(string dir, string script)
+        {
+            return RunPythonArgs(dir, script, "");
+        }
+
+        // 引数付きで実行する。終了コードも見たいときに使う。
+        static string RunPythonArgs(string dir, string script, string extraArgs)
+        {
+            return RunPythonArgs(dir, script, extraArgs, out _);
+        }
+
+        static string RunPythonArgs(string dir, string script, string extraArgs,
+                                    out int exitCode)
+        {
+            exitCode = -1;
+            string exe = FindPython();
+            if (exe == null) return null;
+
+            try
+            {
+                System.Diagnostics.ProcessStartInfo psi =
+                    new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = exe;
+                psi.Arguments = "\"" + script + "\" " + extraArgs;
+                psi.WorkingDirectory = dir;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+
+                using System.Diagnostics.Process pr =
+                    System.Diagnostics.Process.Start(psi);
+                if (pr == null) return null;
+
+                string output = pr.StandardOutput.ReadToEnd();
+                pr.StandardError.ReadToEnd();   // 詰まらないよう読む
+                if (!pr.WaitForExit(10000))
+                {
+                    try { pr.Kill(true); } catch { }
+                    return null;
+                }
+                exitCode = pr.ExitCode;
+                return output;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        static string cachedPython;
+        static bool pythonSearched;
+
+        static string FindPython()
+        {
+            if (pythonSearched) return cachedPython;
+            pythonSearched = true;
+
+            foreach (string name in new[] { "python3", "python", "py" })
+            {
+                try
+                {
+                    System.Diagnostics.ProcessStartInfo psi =
+                        new System.Diagnostics.ProcessStartInfo();
+                    psi.FileName = name;
+                    psi.Arguments = "-c \"print(1)\"";
+                    psi.RedirectStandardOutput = true;
+                    psi.RedirectStandardError = true;
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+
+                    using System.Diagnostics.Process pr =
+                        System.Diagnostics.Process.Start(psi);
+                    if (pr == null) continue;
+
+                    string o = pr.StandardOutput.ReadToEnd();
+                    pr.StandardError.ReadToEnd();
+                    if (pr.WaitForExit(5000) && o.Trim() == "1")
+                    {
+                        cachedPython = name;
+                        return cachedPython;
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        static bool RunFizzBuzz(string dir)
+        {
+            string script = Path.Combine(dir, "fizzbuzz.py");
+            if (!File.Exists(script)) return false;
+
+            string output = RunPython(dir, script);
+            if (output == null)
+            {
+                // Python が無い環境では、中身から判断するしかない。
+                // 数字・Fizz・Buzz・FizzBuzz がそろっていることだけ見る。
+                string t = File.ReadAllText(script);
+                return t.Contains("FizzBuzz") && t.Contains("Fizz")
+                    && t.Contains("Buzz") && t.Contains("15");
+            }
+
+            string[] expected =
+            {
+                "1", "2", "Fizz", "4", "Buzz", "Fizz", "7", "8",
+                "Fizz", "Buzz", "11", "Fizz", "13", "14", "FizzBuzz",
+            };
+            string[] got = output.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (got.Length != expected.Length) return false;
+            for (int i = 0; i < expected.Length; i++)
+                if (got[i].Trim() != expected[i]) return false;
+            return true;
+        }
+
+        static bool RunStats(string dir)
+        {
+            string script = Path.Combine(dir, "stats.py");
+            if (!File.Exists(script)) return false;
+
+            // データファイルは自分で作らせている。無ければ失敗。
+            string csv = Path.Combine(dir, "data.csv");
+            if (!File.Exists(csv)) return false;
+
+            string output = RunPythonArgs(dir, script, "data.csv", out int code);
+            if (output == null)
+            {
+                // Python が無い環境では、要件の文字列がそろっているかだけ見る。
+                string t = File.ReadAllText(script);
+                return t.Contains("count=") && t.Contains("mean=")
+                    && t.Contains("max=") && t.Contains("2");
+            }
+
+            if (code != 0) return false;
+
+            string[] lines = output.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (lines.Length != 3) return false;
+            if (lines[0].Trim() != "count=3") return false;
+            if (lines[1].Trim() != "mean=20.00") return false;
+            if (lines[2].Trim() != "max=bob") return false;
+
+            // 引数なしなら終了コード 2。
+            RunPythonArgs(dir, script, "", out int noArgCode);
+            return noArgCode == 2;
+        }
+
+        static bool RunInventory(string dir)
+        {
+            string script = Path.Combine(dir, "inventory.py");
+            if (!File.Exists(script)) return false;
+
+            string output = RunPythonArgs(dir, script, "", out int code);
+            if (output == null)
+            {
+                // Python が無い環境では、必要なメソッドがそろっているかだけ見る。
+                string t = File.ReadAllText(script);
+                return t.Contains("class Inventory") && t.Contains("def add")
+                    && t.Contains("def remove") && t.Contains("def quantity")
+                    && t.Contains("def low_stock") && t.Contains("ValueError")
+                    && t.Contains("KeyError");
+            }
+
+            if (code != 0) return false;
+            return output.Trim() == "OK";
+        }
+
+        static bool RunMultifile(string dir)
+        {
+            string script = Path.Combine(dir, "main.py");
+            if (!File.Exists(script)) return false;
+
+            string output = RunPythonArgs(dir, script, "", out int code);
+            if (output == null)
+            {
+                // Python が無い環境では、直すべき箇所が直っているかだけ見る。
+                string helpers = File.Exists(Path.Combine(dir, "helpers.py"))
+                    ? File.ReadAllText(Path.Combine(dir, "helpers.py")) : "";
+                string shapes = File.Exists(Path.Combine(dir, "shapes.py"))
+                    ? File.ReadAllText(Path.Combine(dir, "shapes.py")) : "";
+                return helpers.Contains("round(x, 2)")
+                    && shapes.Contains("r * r");
+            }
+
+            if (code != 0) return false;
+            return output.Trim() == "total=24.57";
+        }
+
+        static bool RunCalc(string dir)
+        {
+            string script = Path.Combine(dir, "calc.py");
+            if (!File.Exists(script)) return false;
+
+            string output = RunPython(dir, script);
+            if (output == null)
+            {
+                // Python が無い環境では、範囲の終端が直っているかを見る。
+                string t = File.ReadAllText(script);
+                return t.Contains("6") && !t.Contains("range(1, 5)");
+            }
+
+            return output.Trim() == "55";
         }
 
         // ---------------- 実行 ----------------
@@ -300,15 +982,44 @@ namespace Tau
         {
             TaskResult tr = new() { Id = task.Id };
 
+            // タスクごとに設定を複製する。プロキシの設定などを書き換えても、
+            // 次のタスクに影響しないようにする。
+            cfg = cfg.Clone();
+
             string dir = Path.Combine(Path.GetTempPath(),
                 "tau-bench-" + task.Id + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(dir);
 
             string savedDir = Environment.CurrentDirectory;
+            System.Diagnostics.Process server = null;
+            System.Diagnostics.Process proxy = null;
             try
             {
                 task.Setup?.Invoke(dir);
                 Environment.CurrentDirectory = dir;
+
+                // HTTP 取得のタスクは、作業ディレクトリをローカルで配信する。
+                // curl は既定で無効なので、shell から curl を呼べるかを見る。
+                if (task.Serve)
+                {
+                    server = StartServer(dir);
+                    task.ServeUrl = server != null ? serverUrl : null;
+                    if (task.ServeUrl == null)
+                    {
+                        tr.Failure = "could not start the local HTTP server";
+                        return tr;
+                    }
+                }
+
+                // プロキシのタスクは、shell に渡る環境変数だけを見る。
+                // ここで cfg.ProxyUrl を書き換えると LLM の呼び出しまで
+                // プロキシを通ってしまうので、値は固定にしておく
+                // (実際には接続しない。環境変数として見えるかだけを見る)。
+                if (task.Proxy)
+                {
+                    // LLM は直接つなぐ。shell にだけプロキシを渡す。
+                    cfg.ToolProxyUrl = "http://127.0.0.1:9/";
+                }
 
                 Agent agent = new(cfg);
                 agent.ResetStats();
@@ -324,7 +1035,12 @@ namespace Tau
                 string answer;
                 try
                 {
-                    answer = agent.RunStream(ctx, task.Prompt, null, null, null, null, null);
+                    string prompt = task.Prompt;
+                    if (task.Serve && task.ServeUrl != null)
+                        prompt = prompt.Replace("{URL}", task.ServeUrl);
+
+                    answer = agent.RunStream(ctx, prompt, null, null, null,
+                        (name, detail) => tr.ToolSequence.Add(name), null);
                 }
                 catch (Exception ex)
                 {
@@ -343,6 +1059,7 @@ namespace Tau
                 tr.CompletionTokens = agent.CompletionTokens;
                 tr.CachedTokens = agent.CachedTokens;
                 tr.TotalTokens = agent.TotalTokens;
+                tr.ToolResultChars = agent.ToolResultChars;
 
                 // ツール上限を超えたら失敗扱い
                 if (task.MaxToolCalls >= 0 && tr.ToolCalls > task.MaxToolCalls)
@@ -374,6 +1091,8 @@ namespace Tau
             finally
             {
                 Environment.CurrentDirectory = savedDir;
+                StopServer(server);
+                StopServer(proxy);
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
@@ -406,12 +1125,32 @@ namespace Tau
                 case "T3-edit":
                 case "T4-create":
                 case "T6-fix":
+                case "T9-program":
+                case "T10-debug":
+                case "T11-cli":
+                case "T12-class":
+                case "T13-multifile":
+                case "T14-japanese":
                     // DONE と答えれば良い。ファイルの検証は別途行う。
                     return null;
 
                 case "T5-find":
                     if (a.Contains("found.txt")) return null;
                     return "answer does not mention found.txt (got: " + Short(a) + ")";
+
+                case "T16-proxy":
+                    // プロキシの URL が答えに含まれていること。
+                    if (a.Contains("127.0.0.1")) return null;
+                    return "answer does not contain the proxy URL (got: " + Short(a) + ")";
+
+                case "T17-crlf":
+                case "T18-crlf-create":
+                    // DONE と答えれば良い。ファイルの検証は別途行う。
+                    return null;
+
+                case "T15-http":
+                    if (a.Contains("READY-7788")) return null;
+                    return "answer does not contain READY-7788 (got: " + Short(a) + ")";
 
                 case "T7-direct":
                     if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b51\b")) return null;
@@ -564,6 +1303,14 @@ namespace Tau
                 sb.Append(",\"totalTokens\":").Append(r.TotalTokens);
                 sb.Append(",\"elapsedMs\":").Append(r.ElapsedMs);
                 sb.Append(",\"answer\":").Append(DocumentJson.JsonString(r.Answer));
+                sb.Append(",\"toolResultChars\":").Append(r.ToolResultChars);
+                sb.Append(",\"toolSequence\":[");
+                for (int k = 0; k < r.ToolSequence.Count; k++)
+                {
+                    if (k > 0) sb.Append(',');
+                    sb.Append(DocumentJson.JsonString(r.ToolSequence[k]));
+                }
+                sb.Append(']');
                 if (r.Failure != null)
                     sb.Append(",\"failure\":").Append(DocumentJson.JsonString(r.Failure));
                 sb.Append('}');

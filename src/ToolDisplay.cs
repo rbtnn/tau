@@ -28,6 +28,13 @@ namespace Tau
             if (name == "shell") return cmd;
             if (name == "read_file" || name == "write_file" || name == "list_dir")
                 return pattern.Length > 0 ? path + "  [" + pattern + "]" : path;
+            if (name == "edit")
+            {
+                // 何をどう変えるかを 1 行で示す。長い本文は切り詰める。
+                string oldText = Arg(args, "oldText");
+                string newText = Arg(args, "newText");
+                return path + "  " + Short(oldText) + " -> " + Short(newText);
+            }
             if (name == "read_document" || name == "read_pdf"
                 || name == "read_docx" || name == "read_xlsx")
             {
@@ -40,6 +47,15 @@ namespace Tau
             if (cmd.Length > 0) return cmd;
             if (path.Length > 0) return path;
             return url;
+        }
+
+        // 表示用に 1 行へまとめる。
+        static string Short(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "(empty)";
+            s = s.Replace("\r", "").Replace("\n", "\\n").Trim();
+            if (s.Length > 40) s = s.Substring(0, 40) + "...";
+            return s;
         }
 
         static string Arg(Dictionary<string, object> args, string key)

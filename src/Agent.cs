@@ -34,6 +34,7 @@ namespace Tau
         // どれだけのトークンを使ったかを数える。通常の対話では使わない。
         public int LlmCalls;
         public int ToolCalls;
+        public long ToolResultChars;   // ツール結果として LLM に渡した文字数の合計
         public long PromptTokens;
         public long CompletionTokens;
         public long CachedTokens;
@@ -552,7 +553,11 @@ namespace Tau
 
                                 string result;
                                 ToolCalls++;
-                                try { result = ToolExecutor.Execute(name, argsJson, cfg); }
+                                try
+                                {
+                                    result = ToolExecutor.Execute(name, argsJson, cfg);
+                                    ToolResultChars += (result ?? "").Length;
+                                }
                                 catch (Exception ex) { result = "{\"error\": \"" + Escape(ex.Message) + "\"}"; }
 
                                 ctx.Messages.Add(ToolMsg(id, name, result));

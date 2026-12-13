@@ -364,6 +364,17 @@ namespace Tau.Tests
             catch { return null; }
         }
 
+        // テスト用の一時ディレクトリ。Dispose でまとめて消す。
+        readonly List<string> tempDirs = new();
+
+        public string NewTempDir()
+        {
+            string dir = Path.Combine(WorkDir, "tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(dir);
+            tempDirs.Add(dir);
+            return dir;
+        }
+
         public void Dispose()
         {
             foreach (KeyValuePair<string, string> kv in savedEnv)

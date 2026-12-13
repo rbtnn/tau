@@ -65,6 +65,11 @@ namespace Tau
                 case "write":
                 case "writefile":
                     return "write_file";
+                case "edit":
+                case "edit_file":
+                case "replace":
+                case "str_replace":
+                    return "edit";
                 case "list_dir":
                 case "ls":
                 case "dir":
@@ -145,11 +150,15 @@ namespace Tau
             switch (name)
             {
                 case "shell":
-                    return Shell(Json.AsString(Get(args, "cmd")), cfg.ToolTimeoutSec);
+                    return Shell(Json.AsString(Get(args, "cmd")), cfg.ToolTimeoutSec, cfg);
                 case "read_file":
                     return ReadFile(Json.AsString(Get(args, "path")));
                 case "write_file":
                     return WriteFile(Json.AsString(Get(args, "path")), Json.AsString(Get(args, "content")));
+                case "edit":
+                    return EditFile(Json.AsString(Get(args, "path")),
+                                    Json.AsString(Get(args, "oldText")),
+                                    Json.AsString(Get(args, "newText")));
                 // list_dir と curl は既定では使えない(設定 extraTools)。
                 // shell で代用できるので、モデルには送っていない。
                 case "list_dir":
@@ -291,7 +300,9 @@ namespace Tau
 
             tools.Add(Func("shell",
                 "Run a shell command; returns stdout, stderr and the exit code."
-                + " Use it for file and directory operations and running programs.",
+                + " Use it for file and directory operations and running programs."
+                + " You can chain steps in one command (&&, ;, or a heredoc)"
+                + " instead of calling this repeatedly.",
                 new string[] { "cmd" },
                 new string[][] {
                     new string[] { "cmd", "string", "Command line to run (e.g. dir /b)" }
@@ -310,6 +321,19 @@ namespace Tau
                 new string[][] {
                     new string[] { "path", "string", "Path of the file to write" },
                     new string[] { "content", "string", "Text to write" }
+                }));
+
+            // 一部だけを置き換える。write_file で全体を送り直すより
+            // トークンが少なく、関係ない箇所を壊す危険もない。
+            tools.Add(Func("edit",
+                "Replace one exact occurrence of oldText in a file."
+                + " oldText must match exactly once; include surrounding text"
+                + " so the match is unique. Use this instead of rewriting the whole file.",
+                new string[] { "path", "oldText", "newText" },
+                new string[][] {
+                    new string[] { "path", "string", "Path of the file to edit" },
+                    new string[] { "oldText", "string", "Exact text to replace" },
+                    new string[] { "newText", "string", "Replacement text" }
                 }));
 
             // 文書の読み取りは形式ごとにツールを分ける。
@@ -424,7 +448,13 @@ namespace Tau
 
         // ---------------- 各ツールの実装 ----------------
 
-        static string Shell(string cmd, int timeoutSec)
+        // コマンドを実行する。
+        //
+        // プロキシの設定は、ここで環境変数として渡す。
+        // curl / wget / pip などは HTTP_PROXY などを読むので、
+        // tau の設定(proxyUrl)と食い違うと取得に失敗する。
+        // 会社の環境では、これが無いと shell 経由の取得が通らない。
+        static string Shell(string cmd, int timeoutSec, Config cfg)
         {
             if (cmd == null || cmd.Trim().Length == 0) return Err("cmd is empty");
             try
@@ -444,6 +474,8 @@ namespace Tau
                 psi.CreateNoWindow = true;
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
+
+                ApplyProxyEnvironment(psi, cfg);
 
                 using Process p = Process.Start(psi);
                 System.Threading.Tasks.Task<byte[]> so = CopyToBytesAsync(p.StandardOutput.BaseStream);
@@ -466,6 +498,65 @@ namespace Tau
             catch (Exception ex)
             {
                 return Err("shell failed: " + ex.Message);
+            }
+        }
+
+        // プロキシの設定を環境変数として子プロセスに渡す。
+        //
+        // 何も設定されていなければ触らない(利用者の環境変数を尊重する)。
+        static void ApplyProxyEnvironment(ProcessStartInfo psi, Config cfg)
+        {
+            if (cfg == null) return;
+
+            // shell 専用の設定があればそちらを優先する。
+            // (LLM は直接つなぎ、コマンドだけプロキシ経由にしたい場合)
+            string url = !string.IsNullOrEmpty(cfg.ToolProxyUrl)
+                ? cfg.ToolProxyUrl : cfg.ProxyUrl;
+            bool hasUrl = !string.IsNullOrEmpty(url) && url.Trim().Length > 0;
+
+            if (hasUrl)
+            {
+                string u = url.Trim();
+
+                // 利用者名とパスワードがあれば URL に埋め込む。
+                if (!string.IsNullOrEmpty(cfg.ProxyUser))
+                {
+                    int schemeEnd = u.IndexOf("://", StringComparison.Ordinal);
+                    string scheme = schemeEnd > 0 ? u.Substring(0, schemeEnd + 3) : "";
+                    string rest = schemeEnd > 0 ? u.Substring(schemeEnd + 3) : u;
+
+                    if (!rest.Contains("@"))
+                    {
+                        string user = Uri.EscapeDataString(cfg.ProxyUser);
+                        string pass = string.IsNullOrEmpty(cfg.ProxyPass)
+                            ? "" : ":" + Uri.EscapeDataString(cfg.ProxyPass);
+                        u = scheme + user + pass + "@" + rest;
+                    }
+                }
+
+                psi.Environment["HTTP_PROXY"] = u;
+                psi.Environment["HTTPS_PROXY"] = u;
+                psi.Environment["http_proxy"] = u;
+                psi.Environment["https_proxy"] = u;
+
+                // ローカル宛はプロキシを通さない(curl の既定に合わせる)。
+                if (!psi.Environment.ContainsKey("NO_PROXY"))
+                {
+                    psi.Environment["NO_PROXY"] = "localhost,127.0.0.1,::1";
+                    psi.Environment["no_proxy"] = "localhost,127.0.0.1,::1";
+                }
+                return;
+            }
+
+            // システムのプロキシを使わない設定なら、明示的に無効にする。
+            if (!cfg.UseSystemProxy)
+            {
+                psi.Environment["HTTP_PROXY"] = "";
+                psi.Environment["HTTPS_PROXY"] = "";
+                psi.Environment["http_proxy"] = "";
+                psi.Environment["https_proxy"] = "";
+                psi.Environment["NO_PROXY"] = "*";
+                psi.Environment["no_proxy"] = "*";
             }
         }
 
@@ -494,7 +585,20 @@ namespace Tau
                 string dir = Path.GetDirectoryName(Path.GetFullPath(path));
                 if (dir != null && dir.Length > 0 && !Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
-                File.WriteAllText(path, content == null ? "" : content, Encoding.UTF8);
+                // 既にあるファイルは、その文字コードを引き継ぐ。
+                // 新規なら UTF-8 (BOM なし)。
+                TextEncoding.Kind kind = TextEncoding.Kind.Utf8;
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        byte[] existing = File.ReadAllBytes(path);
+                        kind = TextEncoding.Detect(existing, existing.Length);
+                    }
+                    catch { }
+                }
+                TextEncoding.WriteFile(path, content == null ? "" : content, kind);
+
                 Dictionary<string, object> d = new();
                 d["ok"] = true;
                 d["written"] = (content == null ? "" : content).Length;
@@ -504,6 +608,84 @@ namespace Tau
             catch (Exception ex)
             {
                 return Err("write_file failed: " + ex.Message);
+            }
+        }
+
+        // ファイルの一部を置き換える。
+        //
+        // write_file は全体を送り直すので、大きいファイルほどトークンを
+        // 使ううえ、関係ない箇所まで書き換えてしまう危険がある。
+        // 変更する部分だけを渡せば、その両方を避けられる。
+        //
+        // oldText はファイル内で 1 箇所だけに一致しなければならない。
+        // 複数一致する場合は、どれを変えるのか決められないので失敗させる
+        // (黙って最初の 1 つを変えると、意図しない箇所を壊す)。
+        static string EditFile(string path, string oldText, string newText)
+        {
+            if (path == null || path.Trim().Length == 0) return Err("path is not specified");
+            if (oldText == null || oldText.Length == 0) return Err("oldText is not specified");
+
+            string text;
+            TextEncoding.Kind kind;
+            try
+            {
+                if (!File.Exists(path)) return Err("file not found: " + path);
+                // 文字コードを判定して読む。Shift-JIS のファイルでも
+                // 文字化けせず、oldText と一致する。
+                byte[] data = File.ReadAllBytes(path);
+                text = TextEncoding.Decode(data, out kind);
+            }
+            catch (Exception ex)
+            {
+                return Err("edit failed: " + ex.Message);
+            }
+
+            // 改行の違いで一致しないことがあるので、両方の書き方で探す。
+            string normalized = text.Replace("\r\n", "\n");
+            string needle = oldText.Replace("\r\n", "\n");
+
+            int first = normalized.IndexOf(needle, StringComparison.Ordinal);
+            if (first < 0)
+            {
+                Dictionary<string, object> e = new();
+                e["error"] = "oldText was not found in " + path;
+                e["hint"] = "read the file and copy the text exactly";
+                return Json.ToString(e);
+            }
+
+            int second = normalized.IndexOf(needle, first + needle.Length, StringComparison.Ordinal);
+            if (second >= 0)
+            {
+                Dictionary<string, object> e = new();
+                e["error"] = "oldText matches more than one place in " + path;
+                e["hint"] = "include more surrounding text so the match is unique";
+                e["occurrences"] = 2;
+                return Json.ToString(e);
+            }
+
+            string replaced = normalized.Substring(0, first)
+                + (newText ?? "")
+                + normalized.Substring(first + needle.Length);
+
+            try
+            {
+                // 元のファイルが CRLF だったなら、それに合わせて書き戻す。
+                bool crlf = text.Contains("\r\n");
+                string output = crlf ? replaced.Replace("\n", "\r\n") : replaced;
+
+                // 元の文字コードのまま書き戻す(UTF-8 に変えない)。
+                TextEncoding.WriteFile(path, output, kind);
+
+                Dictionary<string, object> d = new();
+                d["ok"] = true;
+                d["path"] = Path.GetFullPath(path);
+                d["replaced"] = needle.Length;
+                d["written"] = (newText ?? "").Length;
+                return Json.ToString(d);
+            }
+            catch (Exception ex)
+            {
+                return Err("edit failed: " + ex.Message);
             }
         }
 
@@ -783,33 +965,18 @@ namespace Tau
         public static string DecodeBytesPublic(byte[] data) { return DecodeBytes(data); }
         public static byte[] ReadAllBytesPublic(Stream s) { return ReadAllBytes(s); }
 
+        // バイト列を文字列にする。
+        //
+        // 判定と復号は TextEncoding に任せる。BOM の有無、UTF-8 として
+        // 妥当か、そうでなければ Shift-JIS か、を中身から決める。
+        // 以前は Console.OutputEncoding を見ていたが、リダイレクトされた
+        // 環境では当てにならず、InvariantGlobalization では
+        // Encoding.GetEncoding(932) も使えないため、自前の対応表を使う。
         static string DecodeBytes(byte[] data)
         {
             if (data == null || data.Length == 0) return "";
-            try
-            {
-                if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
-                    return new UTF8Encoding(false).GetString(data, 3, data.Length - 3);
-                if (data.Length >= 2 && data[0] == 0xFF && data[1] == 0xFE)
-                    return Encoding.Unicode.GetString(data, 2, data.Length - 2);
-                if (data.Length >= 2 && data[0] == 0xFE && data[1] == 0xFF)
-                    return Encoding.BigEndianUnicode.GetString(data, 2, data.Length - 2);
-            }
+            try { return TextEncoding.Decode(data); }
             catch { }
-            try
-            {
-                var u8 = new UTF8Encoding(false, true);
-                return u8.GetString(data);
-            }
-            catch (DecoderFallbackException) { }
-            try
-            {
-                int cp = Console.OutputEncoding.CodePage;
-                if (cp > 0 && cp != 65001) return Encoding.GetEncoding(cp).GetString(data);
-            }
-            catch { }
-            try { return Encoding.Default.GetString(data); } catch { }
-            try { return Encoding.GetEncoding(28591).GetString(data); } catch { }
             return Encoding.ASCII.GetString(data);
         }
 

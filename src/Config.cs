@@ -79,6 +79,11 @@ namespace Tau
         public string ProxyPass;
         public bool UseSystemProxy;
 
+        // shell に渡すプロキシ。空なら ProxyUrl と同じものを使う。
+        // ベンチマークのように「LLM は直接、shell だけプロキシ経由」と
+        // したいときに使う。
+        public string ToolProxyUrl;
+
         public string SystemPrompt;
         // コンソール入力のエンコーディング。
         //   "utf-8"     … UTF-8 (CP65001)
@@ -86,6 +91,13 @@ namespace Tau
         //   "default"   … コンソール/OS の既定に任せる(変更しない)
         public string InputEncoding;
         public string ConfigPath;          // 設定ファイルのパス(保存先)
+
+        // 設定を複製する。ベンチマークのように、一部だけ変えて
+        // 使い回したいときに使う(元の設定は変えない)。
+        public Config Clone()
+        {
+            return (Config)MemberwiseClone();
+        }
 
         public Config(string configPathArg)
         {
@@ -95,6 +107,7 @@ namespace Tau
             ProxyUser = Env("LLM_PROXY_USERNAME", "");
             ProxyPass = Env("LLM_PROXY_PASSWORD", "");
             UseSystemProxy = Env("LLM_USE_SYSTEM_PROXY", "1") == "1";
+            ToolProxyUrl = Env("TAU_TOOL_PROXY_URL", "");
 
             Model = Env("LLM_MODEL", "gpt-4o-mini");
 
@@ -127,17 +140,17 @@ namespace Tau
             // chcp 65001 のコンソールなら UTF-8、それ以外は Shift-JIS(CP932)。
             InputEncoding = Env("TAU_INPUT_ENCODING", "auto");
 
+            // システムプロンプトは短く保つ。ここは毎回送られる固定費なので、
+            // 長くするとツールの往復回数ぶんだけ効いてくる。
+            // ツールの使い方は各ツールの説明に書いてあるので、ここでは
+            // 「必要なときだけ使う」「1 回でまとめる」だけを伝える。
             SystemPrompt = Env("AI_SYSTEM_PROMPT",
-                "You are an AI agent that runs in the console."
-                + " Answer the user concisely."
-                + "\n\nThis program runs on the user's local machine, so you can actually"
-                + " run tools when instructed."
-                + " For requests that need investigating or changing files, or running commands,"
-                + " use the tools (shell/read_file/write_file/list_dir) and verify the result"
-                + " yourself before reporting back."
-                + " Ask the user before performing dangerous or irreversible operations."
-                + "\nOutput is shown in a terminal, so keep Markdown decoration minimal"
-                + " and reply in readable plain text.");
+                "You are a console AI agent running on the user's machine."
+                + " Use the tools when a task needs files or commands, and check"
+                + " the result before you report back. Prefer one command that does"
+                + " several steps over several round trips."
+                + " Ask before anything dangerous or irreversible."
+                + " Reply concisely in plain text (the output is a terminal).");
 
             ConfigPath = (configPathArg != null && configPathArg.Trim().Length > 0)
                 ? configPathArg.Trim()
