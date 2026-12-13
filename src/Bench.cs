@@ -648,6 +648,72 @@ namespace Tau
                 IdealToolCalls = 2,
             });
 
+            // T26: 曖昧な指示から判断する。
+            // 「一番大きいファイル」を探す。サイズ順に並べて答える。
+            list.Add(new Task
+            {
+                Id = "T26-ambiguous",
+                Prompt = "Look at the files in this directory and tell me which one"
+                    + " is the largest. Reply with its file name only.",
+                Expect = "answers big.txt (the largest of the three)",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "small.txt"), "a\n");
+                    File.WriteAllText(Path.Combine(dir, "medium.txt"),
+                        new string('b', 500));
+                    File.WriteAllText(Path.Combine(dir, "big.txt"),
+                        new string('c', 2000));
+                },
+                Check = dir => true,   // 回答で判定
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
+            });
+
+            // T27: 段階が依存する作業。
+            // 先に設定を読み、その値を使ってファイルを作る。
+            list.Add(new Task
+            {
+                Id = "T27-chain",
+                Prompt = "settings.json has a key called output_name. Create a file"
+                    + " with that name, containing the text READY on one line."
+                    + " Then reply DONE.",
+                Expect = "creates result.txt containing READY",
+                Setup = dir => File.WriteAllText(Path.Combine(dir, "settings.json"),
+                    "{\"output_name\": \"result.txt\", \"mode\": \"test\"}\n"),
+                Check = dir =>
+                {
+                    string p2 = Path.Combine(dir, "result.txt");
+                    if (!File.Exists(p2)) return false;
+                    string t = TextEncoding.Decode(File.ReadAllBytes(p2))
+                        .Replace("\r\n", "\n").TrimEnd('\n');
+                    return t == "READY";
+                },
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
+            });
+
+            // T28: 条件によって分岐する作業。
+            // ファイルの中身によって、やることが変わる。
+            list.Add(new Task
+            {
+                Id = "T28-branch",
+                Prompt = "Read flag.txt. If it contains YES, create a file called"
+                    + " done.txt with the text ENABLED. If it contains NO, create"
+                    + " done.txt with the text DISABLED. Then reply DONE.",
+                Expect = "creates done.txt containing ENABLED",
+                Setup = dir => File.WriteAllText(Path.Combine(dir, "flag.txt"), "YES\n"),
+                Check = dir =>
+                {
+                    string p2 = Path.Combine(dir, "done.txt");
+                    if (!File.Exists(p2)) return false;
+                    string t = TextEncoding.Decode(File.ReadAllBytes(p2))
+                        .Replace("\r\n", "\n").TrimEnd('\n');
+                    return t == "ENABLED";
+                },
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
+            });
+
             return list;
         }
 
@@ -1593,6 +1659,14 @@ namespace Tau
                     // DONE と答えれば良い。ファイルの検証は別途行う。
                     return null;
 
+                case "T26-ambiguous":
+                    if (a.Contains("big.txt")) return null;
+                    return "answer does not mention big.txt (got: " + Short(a) + ")";
+
+                case "T27-chain":
+                case "T28-branch":
+                    return null;
+
                 case "T24-recover":
                     if (a.Contains("8080")) return null;
                     return "answer does not contain 8080 (got: " + Short(a) + ")";
@@ -1828,6 +1902,10 @@ namespace Tau
             sb.Append(",\"url\":").Append(DocumentJson.JsonString(cfg.ApiBaseUrl));
             sb.Append(",\"repeat\":").Append(repeat);
             sb.Append(",\"tasks\":").Append(results.Count);
+            sb.Append(",\"taskDefinitions\":").Append(Tasks().Count);
+            sb.Append(",\"contextWindow\":").Append(cfg.ContextWindow);
+            sb.Append(",\"reserveTokens\":").Append(cfg.ReserveTokens);
+            sb.Append(",\"keepRecentTokens\":").Append(cfg.KeepRecentTokens);
             sb.Append(",\"ok\":").Append(ok);
             sb.Append(",\"successRate\":").Append(
                 (results.Count > 0 ? 100.0 * ok / results.Count : 0)

@@ -810,6 +810,183 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void AmbiguousTaskPassesWithTheLargestFile()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "dir /b /o-s" : "ls -S";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "big.txt" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T26-ambiguous");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void AmbiguousTaskFailsWithTheWrongFile()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "small.txt" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T26-ambiguous");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("big.txt", r.Failure);
+        }
+
+        [Fact]
+        public void ChainTaskPassesWhenTheNameComesFromTheSettings()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type settings.json" : "cat settings.json";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "result.txt";
+                    a["content"] = "READY\n";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T27-chain");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void ChainTaskFailsWhenTheWrongNameIsUsed()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type settings.json" : "cat settings.json";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "output.txt";
+                    a["content"] = "READY\n";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T27-chain");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void BranchTaskPassesWithTheMatchingBranch()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type flag.txt" : "cat flag.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "done.txt";
+                    a["content"] = "ENABLED\n";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T28-branch");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void BranchTaskFailsWithTheOtherBranch()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type flag.txt" : "cat flag.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "done.txt";
+                    a["content"] = "DISABLED\n";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T28-branch");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
         public void FailureShowsWhatIsOnDisk()
         {
             // 失敗したときに、作業ディレクトリの様子が分かること。
