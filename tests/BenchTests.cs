@@ -315,6 +315,96 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void PdfTaskPassesWithTheCode()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "report.pdf";
+                    list.Add(MockLlm.ToolCall("c1", "read_pdf", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "BETA-913" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T40-pdf");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void PdfTaskFailsWithTheWrongCode()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "ALPHA-1" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T40-pdf");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("BETA-913", r.Failure);
+        }
+
+        [Fact]
+        public void PdfToolIsNotSentWhenDisabled()
+        {
+            // pdfTool=false なら、read_pdf はモデルに送られない。
+            var cfg = new Config("") { PdfTool = false };
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.DoesNotContain("read_pdf", names);
+        }
+
+        [Fact]
+        public void PdfToolIsSentByDefault()
+        {
+            var cfg = new Config("");
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.Contains("read_pdf", names);
+        }
+
+        [Fact]
+        public void MinimalPdfIsReadable()
+        {
+            // 検証用の PDF が実際に読めること。
+            byte[] pdf = Bench.MinimalPdf("HELLO-123");
+            Assert.True(pdf.Length > 100);
+
+            string dir = runner.NewTempDir();
+            string path = Path.Combine(dir, "min.pdf");
+            File.WriteAllBytes(path, pdf);
+
+            DocumentJson.Result result = DocumentText.Read("pdf", path, null, 0);
+            Assert.Contains("HELLO-123", result.Text);
+        }
+
+        [Fact]
         public void FailuresAreClassified()
         {
             // ファイルが違えば "wrong files"。

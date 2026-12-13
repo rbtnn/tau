@@ -180,6 +180,9 @@ namespace Tau
                         Json.AsString(Get(args, "body")));
                 // 形式ごとの読み取り。拡張子が合わなければエラーにする。
                 case "read_pdf":
+                    if (cfg != null && !cfg.PdfTool)
+                        return Err("read_pdf is disabled (pdfTool is false)."
+                            + " PDF files cannot be read with shell.");
                     return ReadTyped("pdf", ".pdf", Json.AsString(Get(args, "path")),
                         null, 0, Json.AsInt(Get(args, "offset")));
                 case "read_docx":
@@ -364,13 +367,18 @@ namespace Tau
             // 分ければ、必要なパラメータだけを送れる。
             // どれも既定値を持たせ、説明は短くしてある(定義は毎回の
             // リクエストに載るため、長さがそのままトークンになる)。
-            tools.Add(Func("read_pdf",
-                "Read a PDF file. Continue with offset=nextOffset when truncated=true.",
-                new string[] { "path" },
-                new string[][] {
-                    new string[] { "path", "string", ".pdf path" },
-                    new string[] { "offset", "integer", "Start position" },
-                }));
+            // read_pdf は既定で送る。PDF は shell では読めないため。
+            // 設定 pdfTool=false で外せる(定義が毎回のリクエストに載るため)。
+            if (cfg == null || cfg.PdfTool)
+            {
+                tools.Add(Func("read_pdf",
+                    "Read a PDF file. Continue with offset=nextOffset when truncated=true.",
+                    new string[] { "path" },
+                    new string[][] {
+                        new string[] { "path", "string", ".pdf path" },
+                        new string[] { "offset", "integer", "Start position" },
+                    }));
+            }
 
             // read_docx と read_xlsx は既定では送らない(設定 officeTools)。
             // 使う人のほうが少ないうえ、定義が毎回のリクエストに載るため。
@@ -502,6 +510,7 @@ namespace Tau
                 psi.RedirectStandardError = true;
 
                 ApplyProxyEnvironment(psi, cfg);
+                ApplySelfPath(psi);
 
                 using Process p = Process.Start(psi);
                 System.Threading.Tasks.Task<byte[]> so = CopyToBytesAsync(p.StandardOutput.BaseStream);
@@ -584,6 +593,36 @@ namespace Tau
                 psi.Environment["NO_PROXY"] = "*";
                 psi.Environment["no_proxy"] = "*";
             }
+        }
+
+        // 実行中の tau 自身のパスを環境変数で渡す。
+        //
+        // `tau --pdf2text` のように、同じ exe の別機能を shell から
+        // 使いたいことがある。PATH に入っているとは限らないので、
+        // 確実なパスを渡しておく。
+        static void ApplySelfPath(ProcessStartInfo psi)
+        {
+            try
+            {
+                string exe = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(exe)) return;
+
+                // `dotnet tau.dll` で動かしている場合、ProcessPath は dotnet。
+                // そのまま渡すと tau を起動できないので、dll のパスも付ける。
+                string name = Path.GetFileNameWithoutExtension(exe);
+                if (name.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                {
+                    string dll = System.Reflection.Assembly.GetEntryAssembly()?.Location;
+                    if (!string.IsNullOrEmpty(dll))
+                    {
+                        psi.Environment["TAU_EXE"] = exe + " \"" + dll + "\"";
+                        return;
+                    }
+                }
+
+                psi.Environment["TAU_EXE"] = exe;
+            }
+            catch { }
         }
 
         static string ReadFile(string path)

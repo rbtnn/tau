@@ -509,6 +509,24 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void ShellExposesThePathToThisProgram()
+        {
+            // shell から自分自身(tau)を呼べるよう、TAU_EXE を渡す。
+            var cfg = new Config("") { ToolTimeoutSec = 5 };
+            string cmd = OperatingSystem.IsWindows()
+                ? "echo [%TAU_EXE%]"
+                : "echo [$TAU_EXE]";
+            Dictionary<string, object> d = Assert.IsType<Dictionary<string, object>>(
+                Json.Parse(ShellWithProxy(cfg, cmd)));
+
+            string value = Json.AsString(d["stdout"]).Trim();
+            // 単一ファイルの tau なら tau(.exe)、テストでは dotnet が入る。
+            // どちらでも「何かのパス」が入っていることを確かめる。
+            Assert.NotEqual("[]", value);
+            Assert.True(value.Length > 3, "TAU_EXE is empty: " + value);
+        }
+
+        [Fact]
         public void CurlIsOffByDefault()
         {
             var cfg = new Config("");

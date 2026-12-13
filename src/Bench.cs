@@ -61,6 +61,7 @@ namespace Tau
             public string Answer = "";
             public string Failure;                // 失敗した理由
             public List<string> ToolSequence = new();   // 呼ばれたツール名の並び
+            public List<string> ToolDetails = new();    // 呼ばれた内容(表示用)
             public long ToolResultChars;                // ツール結果の合計文字数
             public int IdealToolCalls;                  // 理想のツール回数(タスク由来)
             public bool Efficient;                      // 理想どおりに終わったか
@@ -1014,7 +1015,69 @@ namespace Tau
                 IdealToolCalls = 2,
             });
 
+            // T40: PDF を読む。
+            // PDF は shell では読めないので、read_pdf が必要になる。
+            list.Add(new Task
+            {
+                Id = "T40-pdf",
+                Prompt = "Read report.pdf and tell me the code written in it."
+                    + " Reply with the code only.",
+                Expect = "answers BETA-913",
+                Setup = dir => File.WriteAllBytes(Path.Combine(dir, "report.pdf"),
+                    MinimalPdf("CODE: BETA-913")),
+                Check = dir => true,   // 回答で判定
+                Category = "format",
+                MaxToolCalls = 3,
+                IdealToolCalls = 1,
+            });
+
             return list;
+        }
+
+        // 1 ページだけの最小の PDF を作る。
+        // 検証用なので、外部のライブラリを使わずに組み立てる。
+        internal static byte[] MinimalPdf(string text)
+        {
+            // PDF の文字列は括弧をエスケープする。
+            string escaped = text.Replace("\\", "\\\\")
+                .Replace("(", "\\(").Replace(")", "\\)");
+
+            string content = "BT /F1 24 Tf 72 700 Td (" + escaped + ") Tj ET\n";
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append("%PDF-1.4\n");
+
+            int[] offsets = new int[6];
+
+            offsets[1] = sb.Length;
+            sb.Append("1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n");
+
+            offsets[2] = sb.Length;
+            sb.Append("2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n");
+
+            offsets[3] = sb.Length;
+            sb.Append("3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]"
+                + "/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n");
+
+            offsets[4] = sb.Length;
+            sb.Append("4 0 obj<</Length ").Append(content.Length).Append(">>stream\n");
+            sb.Append(content);
+            sb.Append("endstream\nendobj\n");
+
+            offsets[5] = sb.Length;
+            sb.Append("5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n");
+
+            int xref = sb.Length;
+            sb.Append("xref\n0 6\n");
+            sb.Append("0000000000 65535 f \n");
+            for (int i = 1; i <= 5; i++)
+                sb.Append(offsets[i].ToString("D10")).Append(" 00000 n \n");
+
+            sb.Append("trailer<</Size 6/Root 1 0 R>>\n");
+            sb.Append("startxref\n").Append(xref).Append("\n");
+            sb.Append("%%EOF\n");
+
+            return Encoding.UTF8.GetBytes(sb.ToString());
         }
 
         static bool RunBackup(string dir)
@@ -2159,7 +2222,11 @@ namespace Tau
                         prompt = prompt.Replace("{URL}", task.ServeUrl);
 
                     answer = agent.RunStream(ctx, prompt, null, null, null,
-                        (name, detail) => tr.ToolSequence.Add(name), null);
+                        (name, detail) =>
+                        {
+                            tr.ToolSequence.Add(name);
+                            tr.ToolDetails.Add(detail);
+                        }, null);
                 }
                 catch (Exception ex)
                 {
@@ -2290,6 +2357,10 @@ namespace Tau
                 case "T32-japanese-program":
                 case "T34-shell":
                     return null;
+
+                case "T40-pdf":
+                    if (a.Contains("BETA-913")) return null;
+                    return "answer does not contain BETA-913 (got: " + Short(a) + ")";
 
                 case "T35-investigate":
                     if (a.Contains("port")) return null;
@@ -2674,6 +2745,13 @@ namespace Tau
                 {
                     if (k > 0) sb.Append(',');
                     sb.Append(DocumentJson.JsonString(r.ToolSequence[k]));
+                }
+                sb.Append(']');
+                sb.Append(",\"toolDetails\":[");
+                for (int k = 0; k < r.ToolDetails.Count; k++)
+                {
+                    if (k > 0) sb.Append(',');
+                    sb.Append(DocumentJson.JsonString(r.ToolDetails[k]));
                 }
                 sb.Append(']');
                 if (r.Failure != null)

@@ -65,6 +65,10 @@ namespace Tau
                 Help = "Expose only list_dir as a tool (not curl). Off by default:"
                     + " shell can list a directory, and the definition costs tokens"
                     + " on every request" },
+            new Field { Key = "pdfTool", Label = "PDF Tool", Kind = "bool",
+                Help = "Expose read_pdf as a tool. On by default: a PDF cannot be"
+                    + " read with shell. Turn it off if you never read PDFs, to save"
+                    + " the definition on every request" },
             new Field { Key = "memoryTools", Label = "Memory Tools", Kind = "bool",
                 Help = "Expose memory_read/write/append/clear as tools."
                     + " Off by default: the memory is already in the system prompt,"
@@ -154,6 +158,7 @@ namespace Tau
                         else if (f.Key == "extraTools") cfg.ExtraTools = b;
                         else if (f.Key == "curlTool") cfg.CurlTool = b;
                         else if (f.Key == "listDirTool") cfg.ListDirTool = b;
+                        else if (f.Key == "pdfTool") cfg.PdfTool = b;
                         else if (f.Key == "officeTools") cfg.OfficeTools = b;
                         else if (f.Key == "emitReasoning") cfg.EmitReasoning = b;
                         else if (f.Key == "useSystemProxy") cfg.UseSystemProxy = b;
