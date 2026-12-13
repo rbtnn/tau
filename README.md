@@ -1046,6 +1046,7 @@ tau --bench --only T1-read         指定したタスクだけ
 tau --bench --repeat 3             各タスクを 3 回実行してばらつきを見る
 tau --bench --json                 JSON で出力（自動比較用）
 tau --bench --compare a.json b.json  2 つの設定を同じタスクで比べる
+tau --bench --baseline before.json    前回の --json 出力と比べる
 ```
 
 | タスク | 内容 | 見るもの |
@@ -1151,6 +1152,24 @@ tau --bench --compare a.json b.json  2 つの設定を同じタスクで比べ�
   total tokens   : 97680  (avg 3488.6)
 ```
 
+### 前回との比較
+
+`--baseline` に前回の `--json` 出力を渡すと、タスクごとの増減が出ます。
+
+```
+tau --bench --json my.json > before.json
+（変更後）
+tau --bench --baseline before.json my.json
+
+against the baseline
+  baseline: before.json
+  task                  ok    tools    tokens
+  T6-fix                +1       -1     -1200
+  T14-japanese           -       +1      +800
+```
+
+`ok` が増えれば成功率の改善、`tools` と `tokens` が減れば効率の改善です。
+
 `--repeat 3` を付けると、ばらつきも表示されます。
 
 ```
@@ -1158,6 +1177,12 @@ tau --bench --compare a.json b.json  2 つの設定を同じタスクで比べ�
   T3-edit       tools 2-2     tokens 2974-3085        ok 3/3
   T14-japanese  tools 3-7     tokens 4219-11701       ok 3/3
 ```
+
+### CI での実行
+
+GitHub Actions の `bench` ジョブは**手動実行のみ**です（実モデルを呼ぶため）。
+`BENCH_API_KEY` などの secret が設定されているときだけ動き、結果を
+artifact として残します。設定が無ければスキップします。
 
 gpt-6.2-sol（OpenRouter）とローカルの DeepSeek の比較です。
 

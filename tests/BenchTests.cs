@@ -987,6 +987,79 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void BaselineShowsTheDifference()
+        {
+            // 前回の --json 出力と比べて、ツール回数やトークンの増減が出る。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type notes.txt" : "cat notes.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "ALPHA-42" });
+                }
+                return list;
+            };
+
+            string dir = runner.NewTempDir();
+            string cfgPath = Path.Combine(dir, "tau.json");
+            Dictionary<string, object> d = new();
+            d["llmApiUrl"] = llm.Url;
+            d["llmApiKey"] = "k";
+            d["model"] = "m";
+            d["allowTools"] = true;
+            d["useSystemProxy"] = false;
+            File.WriteAllText(cfgPath, Json.ToString(d));
+
+            // 前回の結果を作る(ツール 1 回)。
+            string baseJson = runner.Run(null,
+                new[] { "--bench", "--only", "T1-read", "--json", cfgPath });
+            string basePath = Path.Combine(dir, "base.json");
+            File.WriteAllText(basePath, baseJson);
+
+            // 今回は同じ条件で実行して比較する。
+            string output = runner.Run(null,
+                new[] { "--bench", "--only", "T1-read", "--baseline", basePath, cfgPath });
+
+            Assert.Contains("against the baseline", output);
+            Assert.Contains("T1-read", output);
+        }
+
+        [Fact]
+        public void BaselineHandlesAMissingFile()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "ALPHA-42" },
+            };
+
+            string dir = runner.NewTempDir();
+            string cfgPath = Path.Combine(dir, "tau.json");
+            Dictionary<string, object> d = new();
+            d["llmApiUrl"] = llm.Url;
+            d["llmApiKey"] = "k";
+            d["model"] = "m";
+            d["allowTools"] = true;
+            d["useSystemProxy"] = false;
+            File.WriteAllText(cfgPath, Json.ToString(d));
+
+            string output = runner.Run(null, new[]
+            {
+                "--bench", "--only", "T1-read",
+                "--baseline", Path.Combine(dir, "missing.json"), cfgPath,
+            });
+
+            // 落ちずに説明を出す
+            Assert.Contains("could not read the baseline", output);
+        }
+
+        [Fact]
         public void FailureShowsWhatIsOnDisk()
         {
             // 失敗したときに、作業ディレクトリの様子が分かること。

@@ -143,6 +143,63 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------
+  #  ベンチマーク: 手動実行のみ
+  #
+  #  実モデルを呼ぶので、API キー(secrets.BENCH_API_KEY)が設定されて
+  #  いるときだけ動かす。結果は artifact として残し、次回の --baseline
+  #  に使える。
+  # ---------------------------------------------------------------------
+  bench:
+    name: benchmark
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Check for the API key
+        id: key
+        run: |
+          if [ -n "${{ secrets.BENCH_API_KEY }}" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "BENCH_API_KEY is not set; skipping the benchmark"
+          fi
+
+      - name: Build
+        if: steps.key.outputs.present == 'true'
+        run: dotnet publish tau-cli.csproj -c Release -r linux-x64 -o dist
+
+      - name: Run the benchmark
+        if: steps.key.outputs.present == 'true'
+        run: |
+          mkdir -p bench
+          cat > bench/tau.json <<EOF
+          {
+            "llmApiUrl": "${{ secrets.BENCH_API_URL }}",
+            "llmApiKey": "${{ secrets.BENCH_API_KEY }}",
+            "model": "${{ vars.BENCH_MODEL }}",
+            "allowTools": true,
+            "useSystemProxy": false
+          }
+          EOF
+          ./dist/tau --bench --json bench/tau.json > bench/result.json
+          ./dist/tau --bench bench/tau.json | tee bench/result.txt
+
+      - name: Upload the results
+        if: steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-result
+          path: bench/result.*
+
+  # ---------------------------------------------------------------------
   #  GitHub Release: タグ push 時のみ
   # ---------------------------------------------------------------------
   release:

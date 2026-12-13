@@ -1289,6 +1289,7 @@ namespace Tau
             int repeat = 1;
             List<string> only = new();
             List<string> compare = new();
+            string baseline = null;
 
             for (int i = 0; i < args.Count; i++)
             {
@@ -1302,6 +1303,10 @@ namespace Tau
                     only.Add(args[++i].Trim());
                 else if (a.StartsWith("--only="))
                     only.Add(a.Substring("--only=".Length).Trim());
+                else if (a == "--baseline" && i + 1 < args.Count)
+                    baseline = args[++i].Trim();
+                else if (a.StartsWith("--baseline="))
+                    baseline = a.Substring("--baseline=".Length).Trim();
                 else if (a == "--compare")
                 {
                     // --compare の後ろに並ぶ設定ファイルを、まとめて受け取る。
@@ -1323,6 +1328,8 @@ namespace Tau
                         + " [--compare <config> <config> ...]");
                     Console.WriteLine("  --compare runs the same tasks against several"
                         + " settings files and prints one table");
+                    Console.WriteLine("  --baseline <json> compares against an earlier"
+                        + " --json output");
                     Console.WriteLine("  tasks: " + string.Join(", ",
                         Tasks().ConvertAll(t => t.Id).ToArray()));
                     return 0;
@@ -1382,6 +1389,9 @@ namespace Tau
 
             if (json) Console.WriteLine(ToJson(cfg, results, repeat));
             else PrintSummary(cfg, results, repeat, all.ElapsedMilliseconds);
+
+            if (baseline != null && !json)
+                PrintBaselineDiff(baseline, results);
 
             int failed = results.FindAll(r => !r.Success).Count;
             return failed == 0 ? 0 : 1;
@@ -1472,6 +1482,95 @@ namespace Tau
             foreach (List<TaskResult> rs in all)
                 failed += rs.FindAll(x => !x.Success).Count;
             return failed == 0 ? 0 : 1;
+        }
+
+        // 以前の --json 出力と比べて、良くなったか悪くなったかを出す。
+        static void PrintBaselineDiff(string path, List<TaskResult> results)
+        {
+            string text;
+            try { text = File.ReadAllText(path); }
+            catch (Exception ex)
+            {
+                ConsoleUi.Danger("  could not read the baseline: " + ex.Message + "\n");
+                return;
+            }
+
+            Dictionary<string, object> root = Json.Parse(text) as Dictionary<string, object>;
+            if (root == null || !root.ContainsKey("results"))
+            {
+                ConsoleUi.Danger("  the baseline is not a --json output\n");
+                return;
+            }
+
+            List<object> prev = root["results"] as List<object>;
+            if (prev == null) return;
+
+            // タスクごとの前回値(複数回実行していれば合計する)
+            Dictionary<string, int> prevOk = new(StringComparer.Ordinal);
+            Dictionary<string, long> prevTools = new(StringComparer.Ordinal);
+            Dictionary<string, long> prevTokens = new(StringComparer.Ordinal);
+
+            foreach (object o in prev)
+            {
+                Dictionary<string, object> r = o as Dictionary<string, object>;
+                if (r == null) continue;
+                string id = Json.AsString(r.ContainsKey("id") ? r["id"] : "");
+                if (id.Length == 0) continue;
+
+                bool success = r.ContainsKey("success")
+                    && r["success"] is bool b && b;
+                int ok = success ? 1 : 0;
+                long tools = r.ContainsKey("toolCalls") ? Json.AsInt(r["toolCalls"]) : 0;
+                long tokens = r.ContainsKey("totalTokens") ? Json.AsInt(r["totalTokens"]) : 0;
+
+                prevOk[id] = (prevOk.ContainsKey(id) ? prevOk[id] : 0) + ok;
+                prevTools[id] = (prevTools.ContainsKey(id) ? prevTools[id] : 0) + tools;
+                prevTokens[id] = (prevTokens.ContainsKey(id) ? prevTokens[id] : 0) + tokens;
+            }
+
+            Dictionary<string, int> curOk = new(StringComparer.Ordinal);
+            Dictionary<string, long> curTools = new(StringComparer.Ordinal);
+            Dictionary<string, long> curTokens = new(StringComparer.Ordinal);
+
+            foreach (TaskResult r in results)
+            {
+                curOk[r.Id] = (curOk.ContainsKey(r.Id) ? curOk[r.Id] : 0)
+                    + (r.Success ? 1 : 0);
+                curTools[r.Id] = (curTools.ContainsKey(r.Id) ? curTools[r.Id] : 0) + r.ToolCalls;
+                curTokens[r.Id] = (curTokens.ContainsKey(r.Id) ? curTokens[r.Id] : 0) + r.TotalTokens;
+            }
+
+            Console.WriteLine();
+            ConsoleUi.Bold("against the baseline\n");
+            ConsoleUi.Dim("  baseline: " + path + "\n");
+            Console.WriteLine("  " + "task".PadRight(16)
+                + "ok".PadLeft(8) + "tools".PadLeft(9) + "tokens".PadLeft(10));
+
+            bool anyChange = false;
+            foreach (KeyValuePair<string, int> kv in curOk)
+            {
+                string id = kv.Key;
+                if (!prevOk.ContainsKey(id)) continue;
+
+                int dOk = kv.Value - prevOk[id];
+                long dTools = curTools[id] - prevTools[id];
+                long dTokens = curTokens[id] - prevTokens[id];
+                if (dOk == 0 && dTools == 0 && dTokens == 0) continue;
+
+                anyChange = true;
+                Console.WriteLine("  " + id.PadRight(16)
+                    + (dOk == 0 ? "-" : Signed(dOk)).PadLeft(8)
+                    + (dTools == 0 ? "-" : Signed(dTools)).PadLeft(9)
+                    + (dTokens == 0 ? "-" : Signed(dTokens)).PadLeft(10));
+            }
+
+            if (!anyChange)
+                ConsoleUi.Dim("  (no change)\n");
+        }
+
+        static string Signed(long v)
+        {
+            return (v > 0 ? "+" : "") + v;
         }
 
         static string Shorten(string s, int width)
