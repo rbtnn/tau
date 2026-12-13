@@ -181,8 +181,9 @@ namespace Tau
                 // 形式ごとの読み取り。拡張子が合わなければエラーにする。
                 case "read_pdf":
                     if (cfg != null && !cfg.PdfTool)
-                        return Err("read_pdf is disabled (pdfTool is false)."
-                            + " PDF files cannot be read with shell.");
+                        return Err("read_pdf is not available. To read a PDF,"
+                            + " run \"$TAU_EXE\" --pdf2text <file.pdf> with the"
+                            + " shell tool (TAU_EXE holds the path of this program).");
                     return ReadTyped("pdf", ".pdf", Json.AsString(Get(args, "path")),
                         null, 0, Json.AsInt(Get(args, "offset")));
                 case "read_docx":

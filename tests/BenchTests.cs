@@ -373,9 +373,27 @@ namespace Tau.Tests
         }
 
         [Fact]
-        public void PdfToolIsSentByDefault()
+        public void PdfToolIsOffByDefault()
         {
+            // PDF は $TAU_EXE --pdf2text で読むので、ツールは送らない。
             var cfg = new Config("");
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.DoesNotContain("read_pdf", names);
+        }
+
+        [Fact]
+        public void PdfToolIsSentWhenEnabled()
+        {
+            var cfg = new Config("") { PdfTool = true };
             List<object> defs = ToolExecutor.Definitions(cfg);
             var names = new List<string>();
             foreach (object o in defs)

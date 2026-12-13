@@ -668,9 +668,13 @@ namespace Tau.Tests
             cfg.OfficeTools = true;
 
             List<string> names = ToolNames(ToolExecutor.Definitions(cfg));
-            Assert.Contains("read_pdf", names);
             Assert.Contains("read_docx", names);
             Assert.Contains("read_xlsx", names);
+
+            // read_pdf は pdfTool で別に制御する(既定は送らない)。
+            cfg.PdfTool = true;
+            names = ToolNames(ToolExecutor.Definitions(cfg));
+            Assert.Contains("read_pdf", names);
         }
 
         [Fact]
@@ -679,9 +683,13 @@ namespace Tau.Tests
             // read_pdf に .docx を渡したら、使うべきツールを案内する。
             string path = MakeDocx();
 
+            // read_pdf は既定で送らないので、有効にしてから確かめる。
+            Config cfg = new("");
+            cfg.PdfTool = true;
+
             string json = ToolExecutor.Execute("read_pdf",
                 Json.ToString(new Dictionary<string, object> { ["path"] = path }),
-                new Config(""));
+                cfg);
             Dictionary<string, object> d = Result(json);
 
             Assert.True(d.ContainsKey("error"));

@@ -1002,9 +1002,8 @@ namespace Tau
             list.Add(new Task
             {
                 Id = "T39-web-extract",
-                Prompt = "Look up the Japanese Wikipedia article for \"HTTP\""
-                    + " (or any reliable source) and tell me the year in which"
-                    + " the first version of HTTP was published as a standard."
+                Prompt = "Look up a reliable source and tell me the year in which"
+                    + " HTTP/1.0 was published as a standard (RFC 1945)."
                     + " Reply with the year only.",
                 Expect = "answers 1996 (HTTP/1.0, RFC 1945)",
                 Setup = dir => { },

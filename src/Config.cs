@@ -66,9 +66,13 @@ namespace Tau
         // list_dir だけを有効にする。
         public bool ListDirTool;
 
-        // read_pdf を送るか。既定は true(PDF は shell では読めないため)。
-        // false にすると定義が毎回のリクエストから外れる。
-        public bool PdfTool = true;
+        // read_pdf をツールとして送るか。
+        //
+        // 既定は false。PDF は `tau --pdf2text` でテキストにできるので、
+        // ツールを送らずにその方法をシステムプロンプトで教えるほうが
+        // 効率的(定義が毎回のリクエストに載らない)。
+        // true にすると、モデルは read_pdf を直接呼ぶ。
+        public bool PdfTool;
 
         // read_docx と read_xlsx をツールとして使えるようにするか。
         // 既定は false。PDF の read_pdf だけを既定で送る。
@@ -133,7 +137,7 @@ namespace Tau
             ExtraTools = Env("TAU_EXTRA_TOOLS", "0") == "1";
             CurlTool = Env("TAU_CURL_TOOL", "0") == "1";
             ListDirTool = Env("TAU_LIST_DIR_TOOL", "0") == "1";
-            PdfTool = Env("TAU_PDF_TOOL", "1") == "1";
+            PdfTool = Env("TAU_PDF_TOOL", "0") == "1";
             OfficeTools = Env("TAU_OFFICE_TOOLS", "0") == "1";
             MaxToolsPerTurn = SafeInt(Env("MAX_TOOLS_PER_TURN", "16"), 16);
             ToolTimeoutSec = SafeInt(Env("TOOL_TIMEOUT_SEC", "30"), 30);
@@ -170,6 +174,8 @@ namespace Tau
                 + " Ask before anything dangerous or irreversible."
                 + " If a file is not where the request says, look around before"
                 + " giving up; names are often slightly different."
+                + " To read a PDF, run \"$TAU_EXE\" --pdf2text <file.pdf>"
+                + " (TAU_EXE holds the path of this program)."
                 + " Reply concisely in plain text (the output is a terminal).");
 
             ConfigPath = (configPathArg != null && configPathArg.Trim().Length > 0)

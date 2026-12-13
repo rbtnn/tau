@@ -915,7 +915,7 @@ ANSI エスケープが使える環境（Windows 10 以降のコンソール、U
 | `read_file` | ファイル内容を読み取る | `path` |
 | `write_file` | ファイルへ書き込む（全体を置き換える） | `path`, `content` |
 | `edit` | ファイルの一部を置き換える | `path`, `oldText`, `newText` |
-| `read_pdf` | PDF の本文を読む（`pdfTool` で外せる） | `path`, `offset`? |
+| `read_pdf` | PDF の本文を読む（既定では送らない。`pdfTool`） | `path`, `offset`? |
 
 `edit` は `write_file` の代わりに使うとトークンが少なくて済みます。
 ファイル全体を送り直さず、変える部分だけを渡します。
@@ -942,7 +942,7 @@ tau --config set officeTools true    … Word / Excel の読み取りを有効�
 tau --config set extraTools true     … list_dir と curl を有効にする
 tau --config set curlTool true       … curl だけを有効にする
 tau --config set listDirTool true    … list_dir だけを有効にする
-tau --config set pdfTool false       … read_pdf を送らない
+tau --config set pdfTool true        … read_pdf をツールとして送る
 tau --config set memoryTools true    … メモリの読み書きツールを有効にする
 ```
 
@@ -1041,13 +1041,22 @@ HTTP 取得を多用する場合だけ `curlTool` を有効にしてください
 選択肢が増えることで、モデルが「まず確認しよう」と余分な手順を
 踏むようになります。**既定で無効のままが妥当**です。
 
-#### `read_pdf` を外して `--pdf2text` を教える場合
+#### PDF の読み方（既定は `--pdf2text`）
 
-`read_pdf` は既定で送ります。PDF は `shell` では読めないためです。
-ただし `tau --pdf2text` でテキストにできるので、ツールを外して
-**方法だけを教える**こともできます（`pdfTool=false`）。
+**`read_pdf` は既定では送りません。** 代わりに、システムプロンプトで
+`tau --pdf2text` の使い方を教えています。
 
-4 通りを比べました（40 タスク、DeepSeek）。
+```
+shell: "$TAU_EXE" --pdf2text report.pdf
+```
+
+`TAU_EXE` は `shell` に渡される環境変数で、実行中の tau 自身のパスです。
+`tau` が PATH に入っていなくても呼べます。`dotnet tau.dll` で動かしている
+場合も、`dotnet <dll>` の形で入ります。
+
+`read_pdf` を使いたい場合は `tau --config set pdfTool true` で有効にできます。
+
+4 通りを比べました（40 タスク、DeepSeek）。既定は **D** です。
 
 | 方式 | 成功率 | 効率 | プロンプト | 合計 |
 |---|---|---|---|---|
@@ -1066,8 +1075,7 @@ shell: "$TAU_EXE" --pdf2text report.pdf
 `TAU_EXE` は `shell` に渡される環境変数で、実行中の tau 自身のパスです。
 `tau` が PATH に入っていなくても呼べます。
 
-ただし効率は 36/39 と少し落ちます（`T4` / `T25` / `T29` / `T37` で
-余分な呼び出しが出る）。PDF をよく読むなら A、めったに読まないなら D が有利です。
+PDF をよく読むなら A（`pdfTool=true`）、めったに読まないなら D（既定）が有利です。
 
 > **`pypdf` を使う方法（B）は Windows では動きません**（標準で入っていない）。
 > `--pdf2text` は tau 自身なので、Windows でも同じように動きます。
@@ -1375,18 +1383,19 @@ gpt-6.2-sol（OpenRouter）とローカルの DeepSeek の比較です。
 
 | 指標 | gpt-6.2-sol | DeepSeek |
 |---|---|---|
-| 成功率 | **29/30** | **30/30** |
-| LLM 呼び出し | **67** | 90 |
-| ツール呼び出し | **37** | 69 |
-| トークン | **41,799** | 104,117 |
+| 成功率 | **40/40** | **40/40** |
+| 効率 | 39/39 | 40/39 |
+| LLM 呼び出し | **92** | 107 |
+| ツール呼び出し | **52** | 77 |
+| トークン | **60,987** | 116,763 |
 
-gpt-6.2-sol は `T24-recover` だけ失敗しました。`config.yml` が無いと分かった時点で
-諦め、`config.yaml` を探しませんでした（DeepSeek は探して正解）。
-トークンは gpt のほうが少ないですが、**諦めずに探す**点で差が出ています。
+どちらも全タスクに成功します。gpt-6.2-sol はトークンが約半分で、
+ツール呼び出しも少ない（`shell` 中心で、専用ツールを使わずに済ませる）です。
 
-この結果を受けて、システムプロンプトに「指示された名前のファイルが無ければ、
-諦める前に周りを探す（名前が少し違うことが多い）」を加えました。
-gpt-6.2-sol はこれで `T24-recover` に成功するようになりました。
+以前は gpt-6.2-sol が `T24-recover` で失敗していました。`config.yml` が無いと
+分かった時点で諦め、`config.yaml` を探しませんでした。システムプロンプトに
+「指示された名前のファイルが無ければ、諦める前に周りを探す」を加えたところ、
+成功するようになりました。
 
 `T15-http` と `T16-proxy` は、**`curl` ツールを既定で無効にしても
 `shell` から `curl` を呼べば取得できる**ことを確かめるためのタスクです。
@@ -1709,13 +1718,22 @@ HTTP 取得を多用する場合だけ `curlTool` を有効にしてください
 選択肢が増えることで、モデルが「まず確認しよう」と余分な手順を
 踏むようになります。**既定で無効のままが妥当**です。
 
-#### `read_pdf` を外して `--pdf2text` を教える場合
+#### PDF の読み方（既定は `--pdf2text`）
 
-`read_pdf` は既定で送ります。PDF は `shell` では読めないためです。
-ただし `tau --pdf2text` でテキストにできるので、ツールを外して
-**方法だけを教える**こともできます（`pdfTool=false`）。
+**`read_pdf` は既定では送りません。** 代わりに、システムプロンプトで
+`tau --pdf2text` の使い方を教えています。
 
-4 通りを比べました（40 タスク、DeepSeek）。
+```
+shell: "$TAU_EXE" --pdf2text report.pdf
+```
+
+`TAU_EXE` は `shell` に渡される環境変数で、実行中の tau 自身のパスです。
+`tau` が PATH に入っていなくても呼べます。`dotnet tau.dll` で動かしている
+場合も、`dotnet <dll>` の形で入ります。
+
+`read_pdf` を使いたい場合は `tau --config set pdfTool true` で有効にできます。
+
+4 通りを比べました（40 タスク、DeepSeek）。既定は **D** です。
 
 | 方式 | 成功率 | 効率 | プロンプト | 合計 |
 |---|---|---|---|---|
@@ -1734,8 +1752,7 @@ shell: "$TAU_EXE" --pdf2text report.pdf
 `TAU_EXE` は `shell` に渡される環境変数で、実行中の tau 自身のパスです。
 `tau` が PATH に入っていなくても呼べます。
 
-ただし効率は 36/39 と少し落ちます（`T4` / `T25` / `T29` / `T37` で
-余分な呼び出しが出る）。PDF をよく読むなら A、めったに読まないなら D が有利です。
+PDF をよく読むなら A（`pdfTool=true`）、めったに読まないなら D（既定）が有利です。
 
 > **`pypdf` を使う方法（B）は Windows では動きません**（標準で入っていない）。
 > `--pdf2text` は tau 自身なので、Windows でも同じように動きます。
