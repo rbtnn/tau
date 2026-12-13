@@ -250,7 +250,7 @@ namespace Tau.Tests
 
             Assert.Contains("名前=太郎", content);
             // BOM は本文に残さない
-            Assert.DoesNotContain("\uFEFF", content);
+            Assert.True(content.IndexOf('\uFEFF') < 0, "the BOM was kept in the content");
         }
 
         [Fact]

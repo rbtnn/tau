@@ -85,7 +85,10 @@ namespace Tau.Tests
             byte[] data = WithBom(new UTF8Encoding(true), "名前=太郎\n");
             string text = TextEncoding.Decode(data);
             Assert.Equal("名前=太郎\n", text);
-            Assert.DoesNotContain("\uFEFF", text);
+            // 先頭が BOM でないこと(IndexOf で確かめる。
+            // xUnit の DoesNotContain は環境によって挙動が違うため)。
+            Assert.True(text.IndexOf('\uFEFF') < 0,
+                "the decoded text still starts with a BOM");
         }
 
         [Fact]

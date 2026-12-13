@@ -95,7 +95,11 @@ namespace Tau
             switch (kind)
             {
                 case Kind.Utf8Bom:
-                    return Encoding.UTF8.GetString(data, 3, data.Length - 3);
+                    // BOM を飛ばして読み、念のため残った U+FEFF も取り除く。
+                    // Encoding.UTF8 は環境によって BOM の扱いが変わるため、
+                    // 明示的に消しておく。
+                    return StripBom(new UTF8Encoding(false)
+                        .GetString(data, 3, data.Length - 3));
                 case Kind.Utf16Le:
                     return Encoding.Unicode.GetString(data, 2, data.Length - 2);
                 case Kind.Utf16Be:
@@ -136,6 +140,14 @@ namespace Tau
                     File.WriteAllBytes(path, Encoding.UTF8.GetBytes(text));
                     break;
             }
+        }
+
+        // 先頭の U+FEFF を取り除く。
+        static string StripBom(string s)
+        {
+            if (s == null) return "";
+            while (s.Length > 0 && s[0] == '\uFEFF') s = s.Substring(1);
+            return s;
         }
 
         static byte[] Concat(byte[] a, byte[] b)
