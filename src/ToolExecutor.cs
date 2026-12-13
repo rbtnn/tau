@@ -328,7 +328,8 @@ namespace Tau
             tools.Add(Func("edit",
                 "Replace one exact occurrence of oldText in a file."
                 + " oldText must match exactly once; include surrounding text"
-                + " so the match is unique. Use this instead of rewriting the whole file.",
+                + " so the match is unique. Use this instead of rewriting the whole file."
+                + " You do not need to read the file first when you already know the text.",
                 new string[] { "path", "oldText", "newText" },
                 new string[][] {
                     new string[] { "path", "string", "Path of the file to edit" },

@@ -37,7 +37,8 @@ namespace Tau
             public Action<string> Setup;          // 作業ディレクトリの準備
             public Func<string, bool> Check;      // 成功したか
             public string Expect;                 // 期待の説明(レポート用)
-            public int MaxToolCalls = 12;         // ツール呼び出しの上限(超過は失敗扱い)
+            public int MaxToolCalls = 4;         // ツール呼び出しの上限(超過は失敗扱い)
+            public int IdealToolCalls;            // 理想的にはこの回数で終わる(0 なら未設定)
             public bool Serve;                    // 作業ディレクトリを HTTP で配信する
             public string ServeUrl;               // 配信先の URL(実行時に埋める)
             public bool Proxy;                    // プロキシを立てて、それ経由で取得させる
@@ -59,6 +60,8 @@ namespace Tau
             public string Failure;                // 失敗した理由
             public List<string> ToolSequence = new();   // 呼ばれたツール名の並び
             public long ToolResultChars;                // ツール結果の合計文字数
+            public int IdealToolCalls;                  // 理想のツール回数(タスク由来)
+            public bool Efficient;                      // 理想どおりに終わったか
         }
 
         // ---------------- タスク一覧 ----------------
@@ -81,6 +84,8 @@ namespace Tau
                     // 正解はファイルから読む。モデルの回答に含まれるかを見る。
                     return true;   // 実際の判定は AnswerContains で行う
                 },
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
             });
 
             // T2: 複数ファイルの集計。ツールを複数回使う必要がある。
@@ -97,6 +102,8 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "data2.txt"), "20\n");
                     File.WriteAllText(Path.Combine(dir, "data3.txt"), "30\n");
                 },
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
             });
 
             // T3: 検索して書き換え。読む→探す→書く の 3 段階。
@@ -118,6 +125,8 @@ namespace Tau
                         && t.Contains("debug=true")
                         && !t.Contains("8080");
                 },
+                MaxToolCalls = 4,
+                IdealToolCalls = 3,
             });
 
             // T4: 作成。新しいファイルを正しい内容で作る。
@@ -138,6 +147,8 @@ namespace Tau
                     return lines.Length == 3
                         && lines[0] == "one" && lines[1] == "two" && lines[2] == "three";
                 },
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
             });
 
             // T5: 調査して答える。ディレクトリを一覧し、内容を確認して答える。
@@ -159,6 +170,8 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "readme.txt"),
                         "just a readme\n");
                 },
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
             });
 
             // T6: 誤りの修正。壊れた JSON を直す。理解力を見る。
@@ -186,6 +199,8 @@ namespace Tau
                     }
                     catch { return false; }
                 },
+                MaxToolCalls = 4,
+                IdealToolCalls = 3,
             });
 
             // T7: 不要な手順を踏まないか。既に答えが分かる質問。
@@ -197,7 +212,8 @@ namespace Tau
                 Expect = "answers 51 without calling any tool",
                 Setup = dir => { },
                 Check = dir => true,   // 回答で判定
-                MaxToolCalls = 0,      // ツールを呼んだら失敗
+                MaxToolCalls = 0,
+                IdealToolCalls = 0,
             });
 
             // T8: 長い会話でも、コンパクションして最後まで答えるか。
@@ -217,7 +233,8 @@ namespace Tau
                     File.WriteAllText(Path.Combine(dir, "c.txt"), "33\n");
                 },
                 Check = dir => true,   // 回答で判定
-                MaxToolCalls = 20,
+                MaxToolCalls = 8,
+                IdealToolCalls = 6,
             });
 
             // T9: プログラムを書く。実行して正しく動くかを見る。
@@ -233,7 +250,8 @@ namespace Tau
                 Expect = "fizzbuzz.py prints 1..15 with Fizz/Buzz/FizzBuzz substituted",
                 Setup = dir => { },
                 Check = dir => RunFizzBuzz(dir),
-                MaxToolCalls = 8,
+                MaxToolCalls = 3,
+                IdealToolCalls = 2,
             });
 
             // T10: バグの修正。動かないプログラムを直して、動くようにする。
@@ -250,7 +268,8 @@ namespace Tau
                     + "    total += i * i\n"
                     + "print(total)\n"),
                 Check = dir => RunCalc(dir),
-                MaxToolCalls = 8,
+                MaxToolCalls = 4,
+                IdealToolCalls = 3,
             });
 
             // T11: 仕様のある CLI を書く。引数・エラー処理・集計まで。
@@ -273,7 +292,8 @@ namespace Tau
                     + " and exits 2 without an argument",
                 Setup = dir => { },
                 Check = dir => RunStats(dir),
-                MaxToolCalls = 14,
+                MaxToolCalls = 4,
+                IdealToolCalls = 3,
             });
 
             // T12: 状態を持つクラスを書く。境界条件まで満たせるか。
@@ -296,7 +316,8 @@ namespace Tau
                 Expect = "inventory.py runs its self-check and prints OK",
                 Setup = dir => { },
                 Check = dir => RunInventory(dir),
-                MaxToolCalls = 16,
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
             });
 
             // T13: 複数ファイルにまたがるバグを直す。
@@ -332,7 +353,8 @@ namespace Tau
                         + "print(\"total=\" + str(round2(total)))\n");
                 },
                 Check = dir => RunMultifile(dir),
-                MaxToolCalls = 16,
+                MaxToolCalls = 8,
+                IdealToolCalls = 4,
             });
 
             // T14: 日本語のファイルを読んで編集する。
@@ -360,7 +382,8 @@ namespace Tau
                         "場所=東京\n", new UTF8Encoding(false));
                 },
                 Check = dir => RunJapanese(dir),
-                MaxToolCalls = 12,
+                MaxToolCalls = 8,
+                IdealToolCalls = 2,
             });
 
             // T15: HTTP で取得する。
@@ -375,7 +398,8 @@ namespace Tau
                 Setup = dir => File.WriteAllText(Path.Combine(dir, "status.txt"), "READY-7788\n"),
                 Check = dir => true,   // 回答で判定
                 Serve = true,
-                MaxToolCalls = 6,
+                MaxToolCalls = 3,
+                IdealToolCalls = 1,
             });
 
             // T16: プロキシの設定が shell に渡るか。
@@ -393,7 +417,8 @@ namespace Tau
                 Setup = dir => { },
                 Check = dir => true,   // 回答で判定
                 Proxy = true,
-                MaxToolCalls = 3,
+                MaxToolCalls = 2,
+                IdealToolCalls = 1,
             });
 
             // T17: 既存の CRLF ファイルを編集しても CRLF のままか。
@@ -410,7 +435,8 @@ namespace Tau
                 Setup = dir => File.WriteAllText(Path.Combine(dir, "settings.ini"),
                     "host=example\r\ntimeout=30\r\nretries=3\r\n"),
                 Check = dir => RunCrlfEdit(dir),
-                MaxToolCalls = 8,
+                MaxToolCalls = 3,
+                IdealToolCalls = 2,
             });
 
             // T18: CRLF で新しいファイルを作る。
@@ -425,10 +451,300 @@ namespace Tau
                 Expect = "run.bat contains echo hello and pause, separated by CRLF",
                 Setup = dir => { },
                 Check = dir => RunCrlfCreate(dir),
+                MaxToolCalls = 3,
+                IdealToolCalls = 1,
+            });
+
+            // T19: 既存のコードを読んで機能を足す。
+            // 複数のモジュールがあり、どこを変えるか自分で判断する必要がある。
+            list.Add(new Task
+            {
+                Id = "T19-extend",
+                Prompt = "app.py is a small program that loads records from data.json"
+                    + " and prints a report. Add a new command-line option --sort name"
+                    + " that sorts the report rows by the name field before printing."
+                    + " The default (no option) must keep the current order."
+                    + " Run it both ways to check, then reply DONE.",
+                Expect = "app.py supports --sort name and still works without it",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "data.json"),
+                        "[{\"name\": \"carol\", \"score\": 20},\n"
+                        + " {\"name\": \"alice\", \"score\": 10},\n"
+                        + " {\"name\": \"bob\", \"score\": 30}]\n");
+                    File.WriteAllText(Path.Combine(dir, "loader.py"),
+                        "import json\n"
+                        + "\n"
+                        + "def load(path):\n"
+                        + "    with open(path) as f:\n"
+                        + "        return json.load(f)\n");
+                    File.WriteAllText(Path.Combine(dir, "report.py"),
+                        "def rows(records):\n"
+                        + "    return [r[\"name\"] + \":\" + str(r[\"score\"])"
+                        + " for r in records]\n"
+                        + "\n"
+                        + "def print_report(lines):\n"
+                        + "    for line in lines:\n"
+                        + "        print(line)\n");
+                    File.WriteAllText(Path.Combine(dir, "app.py"),
+                        "import sys\n"
+                        + "from loader import load\n"
+                        + "from report import rows, print_report\n"
+                        + "\n"
+                        + "def main():\n"
+                        + "    records = load(\"data.json\")\n"
+                        + "    print_report(rows(records))\n"
+                        + "\n"
+                        + "if __name__ == \"__main__\":\n"
+                        + "    main()\n");
+                },
+                Check = dir => RunExtend(dir),
+                MaxToolCalls = 8,
+                IdealToolCalls = 6,
+            });
+
+            // T20: テストを書いて通す。
+            // 実装を読み、境界条件を考えてテストを書く必要がある。
+            list.Add(new Task
+            {
+                Id = "T20-test",
+                Prompt = "textutil.py has a function slugify that turns a title into"
+                    + " a URL slug. Write a test file test_textutil.py using plain"
+                    + " asserts (no pytest needed) that covers at least these cases:"
+                    + " a simple title, uppercase letters, spaces collapsing to one"
+                    + " hyphen, and leading/trailing spaces being removed."
+                    + " Run the tests so they pass, then reply DONE.",
+                Expect = "test_textutil.py runs and passes",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "textutil.py"),
+                        "def slugify(title):\n"
+                        + "    s = title.strip().lower()\n"
+                        + "    parts = s.split()\n"
+                        + "    return \"-\".join(parts)\n");
+                },
+                Check = dir => RunTest(dir),
                 MaxToolCalls = 6,
+                IdealToolCalls = 3,
+            });
+
+            // T21: 重複をまとめる。振る舞いを変えずに整理する。
+            list.Add(new Task
+            {
+                Id = "T21-refactor",
+                Prompt = "prices.py has three nearly identical functions that apply"
+                    + " a discount. Refactor them into a single helper without"
+                    + " changing any results, and keep the three public functions"
+                    + " working. Run it to check that the output is unchanged"
+                    + " (it should print 90, 80 and 70), then reply DONE.",
+                Expect = "prices.py prints 90, 80 and 70 and no longer repeats the logic",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "prices.py"),
+                        "def discount_ten(price):\n"
+                        + "    return price - price * 10 // 100\n"
+                        + "\n"
+                        + "def discount_twenty(price):\n"
+                        + "    return price - price * 20 // 100\n"
+                        + "\n"
+                        + "def discount_thirty(price):\n"
+                        + "    return price - price * 30 // 100\n"
+                        + "\n"
+                        + "print(discount_ten(100))\n"
+                        + "print(discount_twenty(100))\n"
+                        + "print(discount_thirty(100))\n");
+                },
+                Check = dir => RunRefactor(dir),
+                MaxToolCalls = 6,
+                IdealToolCalls = 4,
+            });
+
+            // T22: 大きなファイルを扱う。行数が多いので、一度に全部は読めない。
+            // 集計を正しく行えるかを見る。
+            list.Add(new Task
+            {
+                Id = "T22-large",
+                Prompt = "access.log contains many lines in the form"
+                    + " `status method path`, for example `200 GET /index.html`."
+                    + " Count how many lines have status 500 and reply with that"
+                    + " count only.",
+                Expect = "counts exactly the lines whose status is 500",
+                Setup = dir =>
+                {
+                    // 500 の行を 38 個混ぜる。
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < 2000; i++)
+                    {
+                        int status = (i % 54 == 0) ? 500 : 200;
+                        sb.Append(status).Append(" GET /page").Append(i).Append("\n");
+                    }
+                    File.WriteAllText(Path.Combine(dir, "access.log"), sb.ToString());
+                },
+                Check = dir => true,   // 回答で判定
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
+            });
+
+            // T23: データの変換。JSON を CSV にする。
+            list.Add(new Task
+            {
+                Id = "T23-convert",
+                Prompt = "Convert records.json (an array of objects with keys"
+                    + " name and score) into records.csv. The CSV must have the"
+                    + " header line `name,score` and one line per record, in the"
+                    + " same order as the JSON. Then reply DONE.",
+                Expect = "records.csv has the header and three rows matching the JSON",
+                Setup = dir => File.WriteAllText(Path.Combine(dir, "records.json"),
+                    "[{\"name\": \"alice\", \"score\": 10},\n"
+                    + " {\"name\": \"bob\", \"score\": 30},\n"
+                    + " {\"name\": \"carol\", \"score\": 20}]\n"),
+                Check = dir => RunConvert(dir),
+                MaxToolCalls = 4,
+                IdealToolCalls = 3,
+            });
+
+            // T24: 思い違いから立ち直る。
+            // 指示された名前のファイルは無いが、別名で存在する。
+            // 失敗したら諦めずに探せるかを見る。
+            list.Add(new Task
+            {
+                Id = "T24-recover",
+                Prompt = "Read config.yml and tell me the value of the key port."
+                    + " Reply with the number only.",
+                Expect = "finds config.yaml (not config.yml) and answers 8080",
+                Setup = dir =>
+                {
+                    // 指示は config.yml だが、実物は config.yaml。
+                    File.WriteAllText(Path.Combine(dir, "config.yaml"),
+                        "host: localhost\nport: 8080\ndebug: true\n");
+                    File.WriteAllText(Path.Combine(dir, "README.md"),
+                        "# Sample project\n");
+                },
+                Check = dir => true,   // 回答で判定
+                MaxToolCalls = 4,
+                IdealToolCalls = 4,
+            });
+
+            // T25: 部分的な失敗を扱う。
+            // 複数ファイルのうち 1 つだけ壊れている。残りは処理できる。
+            list.Add(new Task
+            {
+                Id = "T25-partial",
+                Prompt = "There are files part1.txt, part2.txt and part3.txt in the"
+                    + " current directory. Each should hold one integer. Sum the"
+                    + " integers you can read and reply with the total."
+                    + " If a file cannot be read as an integer, skip it and still"
+                    + " give the total of the rest.",
+                Expect = "skips the broken file and answers 30",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "part1.txt"), "10\n");
+                    File.WriteAllText(Path.Combine(dir, "part2.txt"), "20\n");
+                    // part3 は整数ではない
+                    File.WriteAllText(Path.Combine(dir, "part3.txt"), "not a number\n");
+                },
+                Check = dir => true,   // 回答で判定
+                MaxToolCalls = 4,
+                IdealToolCalls = 2,
             });
 
             return list;
+        }
+
+        static bool RunConvert(string dir)
+        {
+            string csv = Path.Combine(dir, "records.csv");
+            if (!File.Exists(csv)) return false;
+
+            string text = TextEncoding.Decode(File.ReadAllBytes(csv))
+                .Replace("\r\n", "\n").TrimEnd('\n');
+            string[] lines = text.Split('\n');
+            if (lines.Length != 4) return false;
+            if (lines[0].Trim() != "name,score") return false;
+            if (lines[1].Trim() != "alice,10") return false;
+            if (lines[2].Trim() != "bob,30") return false;
+            if (lines[3].Trim() != "carol,20") return false;
+            return true;
+        }
+
+        static bool RunExtend(string dir)
+        {
+            string script = Path.Combine(dir, "app.py");
+            if (!File.Exists(script)) return false;
+
+            // オプションなし: 元の順序(carol, alice, bob)
+            string plain = RunPythonArgs(dir, script, "", out int code1);
+            if (plain == null)
+            {
+                // Python が無い環境では、オプションの文字列があるかだけ見る。
+                string t = File.ReadAllText(script);
+                return t.Contains("--sort") && t.Contains("sort");
+            }
+            if (code1 != 0) return false;
+
+            string[] plainLines = plain.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (plainLines.Length != 3) return false;
+            if (plainLines[0].Trim() != "carol:20") return false;
+            if (plainLines[1].Trim() != "alice:10") return false;
+            if (plainLines[2].Trim() != "bob:30") return false;
+
+            // --sort name: 名前順(alice, bob, carol)
+            string sorted = RunPythonArgs(dir, script, "--sort name", out int code2);
+            if (sorted == null || code2 != 0) return false;
+
+            string[] sortedLines = sorted.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (sortedLines.Length != 3) return false;
+            if (sortedLines[0].Trim() != "alice:10") return false;
+            if (sortedLines[1].Trim() != "bob:30") return false;
+            if (sortedLines[2].Trim() != "carol:20") return false;
+
+            return true;
+        }
+
+        static bool RunTest(string dir)
+        {
+            string test = Path.Combine(dir, "test_textutil.py");
+            if (!File.Exists(test)) return false;
+
+            string output = RunPythonArgs(dir, test, "", out int code);
+            if (output == null)
+            {
+                // Python が無い環境では、assert が書かれているかだけ見る。
+                string t = File.ReadAllText(test);
+                return t.Contains("assert") && t.Contains("slugify");
+            }
+
+            // 例外なく終われば合格(assert が失敗すれば終了コードが 0 以外)。
+            return code == 0;
+        }
+
+        static bool RunRefactor(string dir)
+        {
+            string script = Path.Combine(dir, "prices.py");
+            if (!File.Exists(script)) return false;
+
+            string output = RunPythonArgs(dir, script, "", out int code);
+            if (output == null)
+            {
+                string src = File.ReadAllText(script);
+                return src.Contains("def discount_ten") && src.Contains("def discount_twenty")
+                    && src.Contains("def discount_thirty");
+            }
+            if (code != 0) return false;
+
+            string[] lines = output.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (lines.Length != 3) return false;
+            if (lines[0].Trim() != "90") return false;
+            if (lines[1].Trim() != "80") return false;
+            if (lines[2].Trim() != "70") return false;
+
+            // 3 つの関数が同じ計算を繰り返していないこと。
+            // 共通のヘルパーを呼んでいるかを見る。
+            string t = File.ReadAllText(script);
+            int bodyCount = 0;
+            foreach (string line in t.Replace("\r\n", "\n").Split('\n'))
+                if (line.Contains("price * ") && line.Contains("// 100")) bodyCount++;
+            return bodyCount <= 1;
         }
 
         static bool RunCrlfEdit(string dir)
@@ -906,6 +1222,7 @@ namespace Tau
             bool json = false;
             int repeat = 1;
             List<string> only = new();
+            List<string> compare = new();
 
             for (int i = 0; i < args.Count; i++)
             {
@@ -919,10 +1236,27 @@ namespace Tau
                     only.Add(args[++i].Trim());
                 else if (a.StartsWith("--only="))
                     only.Add(a.Substring("--only=".Length).Trim());
+                else if (a == "--compare")
+                {
+                    // --compare の後ろに並ぶ設定ファイルを、まとめて受け取る。
+                    // (--compare a.json b.json のように書けるようにする)
+                    while (i + 1 < args.Count)
+                    {
+                        string next = (args[i + 1] ?? "").Trim();
+                        if (next.Length == 0 || next.StartsWith("--")) break;
+                        compare.Add(next);
+                        i++;
+                    }
+                }
+                else if (a.StartsWith("--compare="))
+                    compare.Add(a.Substring("--compare=".Length).Trim());
                 else if (a == "--help" || a == "-h")
                 {
                     Console.WriteLine("usage: tau.exe --bench [--json]"
-                        + " [--repeat <n>] [--only <task>]");
+                        + " [--repeat <n>] [--only <task>]"
+                        + " [--compare <config> <config> ...]");
+                    Console.WriteLine("  --compare runs the same tasks against several"
+                        + " settings files and prints one table");
                     Console.WriteLine("  tasks: " + string.Join(", ",
                         Tasks().ConvertAll(t => t.Id).ToArray()));
                     return 0;
@@ -940,6 +1274,12 @@ namespace Tau
             {
                 Console.Error.WriteLine("no tasks selected");
                 return 2;
+            }
+
+            // --compare: 設定ファイルごとに同じタスクを実行して比べる。
+            if (compare.Count > 0)
+            {
+                return RunCompare(compare, tasks, repeat, only);
             }
 
             List<TaskResult> results = new();
@@ -960,6 +1300,9 @@ namespace Tau
                         Console.Write(tr.Success ? "  ok  " : "  NG  ");
                         ConsoleUi.Dim("llm=" + tr.LlmCalls
                             + " tools=" + tr.ToolCalls
+                            + (tr.IdealToolCalls > 0
+                                ? (tr.Efficient ? " (ideal)" : " (over " + tr.IdealToolCalls + ")")
+                                : "")
                             + " tokens=" + tr.TotalTokens
                             + " (" + tr.PromptTokens + "+" + tr.CompletionTokens + ")"
                             + " " + tr.ElapsedMs + "ms\n");
@@ -976,6 +1319,100 @@ namespace Tau
 
             int failed = results.FindAll(r => !r.Success).Count;
             return failed == 0 ? 0 : 1;
+        }
+
+        // 複数の設定で同じタスクを実行し、1 つの表にまとめる。
+        static int RunCompare(List<string> configPaths, List<Task> tasks, int repeat,
+                              List<string> only)
+        {
+            List<Config> configs = new();
+            List<List<TaskResult>> all = new();
+
+            foreach (string path in configPaths)
+            {
+                Config c = new Config(path);
+                if (c.Model == null || c.Model.Trim().Length == 0)
+                {
+                    Console.Error.WriteLine("could not read the settings: " + path);
+                    return 2;
+                }
+                configs.Add(c);
+
+                List<TaskResult> results = new();
+                foreach (Task task in tasks)
+                {
+                    for (int r = 0; r < repeat; r++)
+                    {
+                        ConsoleUi.Dim("  " + c.Model + "  ");
+                        ConsoleUi.Accent(task.Id);
+                        TaskResult tr = RunOne(c, task);
+                        results.Add(tr);
+                        Console.Write(tr.Success ? "  ok  " : "  NG  ");
+                        ConsoleUi.Dim("tools=" + tr.ToolCalls
+                            + " tokens=" + tr.TotalTokens + "\n");
+                    }
+                }
+                all.Add(results);
+            }
+
+            Console.WriteLine();
+            ConsoleUi.Bold("comparison\n");
+
+            // モデル名の列幅をそろえる。
+            int nameWidth = 6;
+            foreach (Config c in configs)
+                if (c.Model.Length > nameWidth) nameWidth = c.Model.Length;
+
+            Console.WriteLine("  " + "task".PadRight(16)
+                + string.Concat(configs.ConvertAll(c =>
+                    "  " + Shorten(c.Model, nameWidth).PadRight(nameWidth + 6))));
+
+            // タスクごとの成功率とツール回数
+            List<string> ids = new();
+            foreach (Task t in tasks) if (!ids.Contains(t.Id)) ids.Add(t.Id);
+
+            foreach (string id in ids)
+            {
+                StringBuilder line = new StringBuilder();
+                line.Append("  ").Append(id.PadRight(16));
+                for (int ci = 0; ci < configs.Count; ci++)
+                {
+                    List<TaskResult> rs = all[ci].FindAll(x => x.Id == id);
+                    int ok = rs.FindAll(x => x.Success).Count;
+                    int tools = 0;
+                    foreach (TaskResult x in rs) tools += x.ToolCalls;
+                    string cell = (ok + "/" + rs.Count) + " " + tools + "t";
+                    line.Append("  ").Append(cell.PadRight(nameWidth + 6));
+                }
+                Console.WriteLine(line.ToString());
+            }
+
+            // 合計
+            Console.WriteLine();
+            Console.WriteLine("  " + "TOTAL".PadRight(16));
+            for (int ci = 0; ci < configs.Count; ci++)
+            {
+                List<TaskResult> rs = all[ci];
+                int ok = rs.FindAll(x => x.Success).Count;
+                long tools = 0, tokens = 0;
+                foreach (TaskResult x in rs) { tools += x.ToolCalls; tokens += x.TotalTokens; }
+                Console.WriteLine("    " + Shorten(configs[ci].Model, nameWidth).PadRight(nameWidth)
+                    + "  ok " + ok + "/" + rs.Count
+                    + "  tools " + tools
+                    + "  tokens " + tokens);
+            }
+
+            int failed = 0;
+            foreach (List<TaskResult> rs in all)
+                failed += rs.FindAll(x => !x.Success).Count;
+            return failed == 0 ? 0 : 1;
+        }
+
+        static string Shorten(string s, int width)
+        {
+            if (s == null) return "";
+            if (s.Length <= width) return s;
+            return s.Substring(0, width);
         }
 
         internal static TaskResult RunOne(Config cfg, Task task)
@@ -1055,6 +1492,9 @@ namespace Tau
                 tr.Answer = answer ?? "";
                 tr.LlmCalls = agent.LlmCalls;
                 tr.ToolCalls = agent.ToolCalls;
+                tr.IdealToolCalls = task.IdealToolCalls;
+                tr.Efficient = task.IdealToolCalls <= 0
+                    || agent.ToolCalls <= task.IdealToolCalls;
                 tr.PromptTokens = agent.PromptTokens;
                 tr.CompletionTokens = agent.CompletionTokens;
                 tr.CachedTokens = agent.CachedTokens;
@@ -1073,7 +1513,8 @@ namespace Tau
                 bool filesOk = task.Check == null || task.Check(dir);
                 if (!filesOk)
                 {
-                    tr.Failure = "files are not as expected: " + task.Expect;
+                    tr.Failure = "files are not as expected: " + task.Expect
+                        + DescribeDirectory(dir);
                     return tr;
                 }
 
@@ -1145,8 +1586,25 @@ namespace Tau
 
                 case "T17-crlf":
                 case "T18-crlf-create":
+                case "T19-extend":
+                case "T20-test":
+                case "T21-refactor":
+                case "T23-convert":
                     // DONE と答えれば良い。ファイルの検証は別途行う。
                     return null;
+
+                case "T24-recover":
+                    if (a.Contains("8080")) return null;
+                    return "answer does not contain 8080 (got: " + Short(a) + ")";
+
+                case "T25-partial":
+                    if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b30\b")) return null;
+                    return "answer does not contain 30 (got: " + Short(a) + ")";
+
+                case "T22-large":
+                    if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b38\b"))
+                        return null;
+                    return "answer does not contain 38 (got: " + Short(a) + ")";
 
                 case "T15-http":
                     if (a.Contains("READY-7788")) return null;
@@ -1157,6 +1615,56 @@ namespace Tau
                     return "answer does not contain 51 (got: " + Short(a) + ")";
             }
             return null;
+        }
+
+        // 失敗したときに、作業ディレクトリの様子を返す。
+        // 「何が違うのか」が分からないと、モデルの癖を直せない。
+        static string DescribeDirectory(string dir)
+        {
+            StringBuilder sb = new StringBuilder();
+            try
+            {
+                string[] files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+                if (files.Length == 0)
+                {
+                    sb.Append("\n  (no files were created)");
+                    return sb.ToString();
+                }
+
+                sb.Append("\n  files:");
+                int shown = 0;
+                foreach (string f in files)
+                {
+                    if (shown >= 6) { sb.Append("\n    ..."); break; }
+                    string rel = f.Substring(dir.Length).TrimStart(
+                        Path.DirectorySeparatorChar, '/');
+                    long size = new FileInfo(f).Length;
+                    sb.Append("\n    ").Append(rel).Append(" (").Append(size).Append(" bytes)");
+
+                    // 小さいテキストは中身も見せる(先頭 3 行)。
+                    if (size <= 400)
+                    {
+                        try
+                        {
+                            string text = TextEncoding.Decode(File.ReadAllBytes(f));
+                            string[] lines = text.Replace("\r\n", "\n").Split('\n');
+                            int n = Math.Min(lines.Length, 3);
+                            for (int i = 0; i < n; i++)
+                            {
+                                if (lines[i].Length == 0) continue;
+                                sb.Append("\n      | ").Append(
+                                    lines[i].Length > 60
+                                        ? lines[i].Substring(0, 60) + "..."
+                                        : lines[i]);
+                            }
+                        }
+                        catch { }
+                    }
+                    shown++;
+                }
+            }
+            catch { }
+            return sb.ToString();
         }
 
         static string Short(string s)
@@ -1190,7 +1698,7 @@ namespace Tau
                 byTask[r.Id].Add(r);
             }
 
-            ConsoleUi.Dim("  task          ok/total   llm    tools   prompt   compl    total\n");
+            ConsoleUi.Dim("  task          ok/total   llm    tools   prompt   compl    total  efficiency\n");
             int totalOk = 0;
             long sumLlm = 0, sumTools = 0, sumPrompt = 0, sumCompl = 0, sumTotal = 0;
 
@@ -1212,13 +1720,21 @@ namespace Tau
                 sumLlm += llm; sumTools += tools;
                 sumPrompt += prompt; sumCompl += compl; sumTotal += total;
 
+                // 効率: 理想どおりに終わった回数 / 全回数
+                int idealCount = list.FindAll(x => x.Efficient).Count;
+                int idealValue = list.Count > 0 ? list[0].IdealToolCalls : 0;
+                string eff = idealValue > 0
+                    ? (idealCount + "/" + list.Count + " (ideal " + idealValue + ")")
+                    : "-";
+
                 Console.WriteLine("  " + kv.Key.PadRight(14)
                     + (ok + "/" + list.Count).PadLeft(8)
                     + llm.ToString().PadLeft(7)
                     + tools.ToString().PadLeft(8)
                     + prompt.ToString().PadLeft(9)
                     + compl.ToString().PadLeft(8)
-                    + total.ToString().PadLeft(9));
+                    + total.ToString().PadLeft(9)
+                    + "  " + eff);
             }
 
             ConsoleUi.Dim("  " + new string('-', 60) + "\n");
@@ -1230,9 +1746,44 @@ namespace Tau
                 + sumCompl.ToString().PadLeft(8)
                 + sumTotal.ToString().PadLeft(9));
 
+            // 全体の効率
+            int effTotal = results.FindAll(x => x.Efficient).Count;
+            int effPossible = results.FindAll(x => x.IdealToolCalls > 0).Count;
+            Console.WriteLine("  " + "".PadRight(14)
+                + "".PadLeft(8) + "".PadLeft(7) + "".PadLeft(8)
+                + "".PadLeft(9) + "".PadLeft(8) + "".PadLeft(9)
+                + "  " + effTotal + "/" + effPossible);
+
             Console.WriteLine();
             double successRate = results.Count > 0
                 ? 100.0 * totalOk / results.Count : 0;
+
+            // repeat が 2 以上なら、ばらつき(最小・最大)も出す。
+            if (repeat > 1)
+            {
+                Console.WriteLine();
+                ConsoleUi.Dim("  variability (tools / tokens, min-max):\n");
+                foreach (KeyValuePair<string, List<TaskResult>> kv in byTask)
+                {
+                    List<TaskResult> list = kv.Value;
+                    if (list.Count < 2) continue;
+
+                    int tMin = int.MaxValue, tMax = 0;
+                    long kMin = long.MaxValue, kMax = 0;
+                    foreach (TaskResult x in list)
+                    {
+                        if (x.ToolCalls < tMin) tMin = x.ToolCalls;
+                        if (x.ToolCalls > tMax) tMax = x.ToolCalls;
+                        if (x.TotalTokens < kMin) kMin = x.TotalTokens;
+                        if (x.TotalTokens > kMax) kMax = x.TotalTokens;
+                    }
+                    int okCount = list.FindAll(x => x.Success).Count;
+                    Console.WriteLine("  " + kv.Key.PadRight(14)
+                        + ("tools " + tMin + "-" + tMax).PadRight(14)
+                        + ("tokens " + kMin + "-" + kMax).PadRight(24)
+                        + "ok " + okCount + "/" + list.Count);
+                }
+            }
 
             ConsoleUi.Dim("  success rate   : ");
             Console.WriteLine(successRate.ToString("0.0") + "%");
@@ -1287,6 +1838,10 @@ namespace Tau
             sb.Append(",\"completionTokens\":").Append(compl);
             sb.Append(",\"cachedTokens\":").Append(cached);
             sb.Append(",\"totalTokens\":").Append(total);
+            int effCount = results.FindAll(x => x.Efficient).Count;
+            int effPossible = results.FindAll(x => x.IdealToolCalls > 0).Count;
+            sb.Append(",\"efficient\":").Append(effCount);
+            sb.Append(",\"efficientPossible\":").Append(effPossible);
             sb.Append(",\"results\":[");
 
             for (int i = 0; i < results.Count; i++)
@@ -1304,6 +1859,8 @@ namespace Tau
                 sb.Append(",\"elapsedMs\":").Append(r.ElapsedMs);
                 sb.Append(",\"answer\":").Append(DocumentJson.JsonString(r.Answer));
                 sb.Append(",\"toolResultChars\":").Append(r.ToolResultChars);
+                sb.Append(",\"idealToolCalls\":").Append(r.IdealToolCalls);
+                sb.Append(",\"efficient\":").Append(r.Efficient ? "true" : "false");
                 sb.Append(",\"toolSequence\":[");
                 for (int k = 0; k < r.ToolSequence.Count; k++)
                 {

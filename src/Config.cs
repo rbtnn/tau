@@ -144,11 +144,15 @@ namespace Tau
             // 長くするとツールの往復回数ぶんだけ効いてくる。
             // ツールの使い方は各ツールの説明に書いてあるので、ここでは
             // 「必要なときだけ使う」「1 回でまとめる」だけを伝える。
+            // ツールの往復は、そのままトークンと時間になる。使う回数を
+            // 減らすよう、ここで一度だけ強く伝える(各ツールの説明は短い)。
             SystemPrompt = Env("AI_SYSTEM_PROMPT",
                 "You are a console AI agent running on the user's machine."
-                + " Use the tools when a task needs files or commands, and check"
-                + " the result before you report back. Prefer one command that does"
-                + " several steps over several round trips."
+                + " Use the tools when a task needs files or commands."
+                + " Finish with as few tool calls as you can: combine steps into one"
+                + " command, and do not re-read or re-run something you already know"
+                + " the result of. When an edit tool reports success, that is enough;"
+                + " do not print the file again to confirm it."
                 + " Ask before anything dangerous or irreversible."
                 + " Reply concisely in plain text (the output is a terminal).");
 

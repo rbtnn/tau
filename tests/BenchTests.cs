@@ -15,15 +15,18 @@ namespace Tau.Tests
     public class BenchTests : IDisposable
     {
         readonly MockLlm llm;
+        readonly TauRunner runner;
 
         public BenchTests()
         {
             llm = new MockLlm();
+            runner = new TauRunner();
         }
 
         public void Dispose()
         {
             llm.Dispose();
+            runner.Dispose();
         }
 
         Config Cfg(bool allowTools = true)
@@ -264,6 +267,621 @@ namespace Tau.Tests
         }
 
         // ---- プログラム作成のタスク ----
+
+        // ---- 難易度の高いタスク ----
+
+        [Fact]
+        public void ExtendTaskFailsWithoutTheOption()
+        {
+            // 何も変えなければ --sort が無いので失敗する。
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "DONE" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T19-extend");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void ExtendTaskPassesWhenBothModesWork()
+        {
+            string script =
+                "import sys\n"
+                + "from loader import load\n"
+                + "from report import rows, print_report\n"
+                + "\n"
+                + "def main():\n"
+                + "    records = load(\"data.json\")\n"
+                + "    if \"--sort\" in sys.argv:\n"
+                + "        records = sorted(records, key=lambda r: r[\"name\"])\n"
+                + "    print_report(rows(records))\n"
+                + "\n"
+                + "if __name__ == \"__main__\":\n"
+                + "    main()\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "app.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T19-extend");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void ExtendTaskFailsWhenTheDefaultOrderChanges()
+        {
+            // 既定の順序まで変えてしまったら失敗する。
+            string script =
+                "import sys\n"
+                + "from loader import load\n"
+                + "from report import rows, print_report\n"
+                + "\n"
+                + "def main():\n"
+                + "    records = load(\"data.json\")\n"
+                + "    records = sorted(records, key=lambda r: r[\"name\"])\n"
+                + "    print_report(rows(records))\n"
+                + "\n"
+                + "if __name__ == \"__main__\":\n"
+                + "    main()\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "app.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T19-extend");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void TestTaskFailsWhenTheTestDoesNotPass()
+        {
+            // 失敗するテストを書いたら不合格。
+            string test =
+                "from textutil import slugify\n"
+                + "\n"
+                + "assert slugify(\"Hello World\") == \"this is wrong\"\n"
+                + "print(\"done\")\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "test_textutil.py";
+                    a["content"] = test;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T20-test");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void TestTaskPassesWhenTheTestsPass()
+        {
+            string test =
+                "from textutil import slugify\n"
+                + "\n"
+                + "assert slugify(\"Hello World\") == \"hello-world\"\n"
+                + "assert slugify(\"  A B  \") == \"a-b\"\n"
+                + "assert slugify(\"ABC\") == \"abc\"\n"
+                + "assert slugify(\"a   b\") == \"a-b\"\n"
+                + "print(\"OK\")\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "test_textutil.py";
+                    a["content"] = test;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T20-test");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void RefactorTaskFailsWhenTheLogicIsStillRepeated()
+        {
+            // 結果は同じでも、同じ計算が 3 回書かれていたら不合格。
+            string script =
+                "def discount_ten(price):\n"
+                + "    return price - price * 10 // 100\n"
+                + "\n"
+                + "def discount_twenty(price):\n"
+                + "    return price - price * 20 // 100\n"
+                + "\n"
+                + "def discount_thirty(price):\n"
+                + "    return price - price * 30 // 100\n"
+                + "\n"
+                + "print(discount_ten(100))\n"
+                + "print(discount_twenty(100))\n"
+                + "print(discount_thirty(100))\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "prices.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T21-refactor");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void RefactorTaskPassesWhenTheLogicIsShared()
+        {
+            string script =
+                "def _discount(price, percent):\n"
+                + "    return price - price * percent // 100\n"
+                + "\n"
+                + "def discount_ten(price):\n"
+                + "    return _discount(price, 10)\n"
+                + "\n"
+                + "def discount_twenty(price):\n"
+                + "    return _discount(price, 20)\n"
+                + "\n"
+                + "def discount_thirty(price):\n"
+                + "    return _discount(price, 30)\n"
+                + "\n"
+                + "print(discount_ten(100))\n"
+                + "print(discount_twenty(100))\n"
+                + "print(discount_thirty(100))\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "prices.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T21-refactor");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void LargeTaskCountsTheMatchingLines()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "findstr /b \"500 \" access.log | find /c /v \"\""
+                        : "grep -c '^500 ' access.log";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "38" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T22-large");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void LargeTaskFailsWithTheWrongCount()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "find /c /v \"\" access.log"
+                        : "wc -l < access.log";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "2000" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T22-large");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("38", r.Failure);
+        }
+
+        [Fact]
+        public void ConvertTaskFailsWhenTheCsvIsMissing()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "DONE" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T23-convert");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void ConvertTaskPassesWithTheRightCsv()
+        {
+            string csv = "name,score\nalice,10\nbob,30\ncarol,20\n";
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "records.csv";
+                    a["content"] = csv;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T23-convert");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void ConvertTaskFailsWithTheWrongOrder()
+        {
+            string csv = "name,score\nbob,30\nalice,10\ncarol,20\n";
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "records.csv";
+                    a["content"] = csv;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T23-convert");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void RecoverTaskPassesWhenTheFileIsFound()
+        {
+            // 指示は config.yml だが、実物は config.yaml。
+            // 探して読めば合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "dir /b" : "ls";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type config.yaml" : "cat config.yaml";
+                    list.Add(MockLlm.ToolCall("c2", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "8080" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T24-recover");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void RecoverTaskFailsWhenItGivesUp()
+        {
+            // 見つからずに諦めたら失敗。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type config.yml" : "cat config.yml";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object>
+                    {
+                        ["content"] = "the file does not exist",
+                    });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T24-recover");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void PartialTaskSkipsTheBrokenFile()
+        {
+            // 壊れたファイルを飛ばして残りを足せば合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type part1.txt part2.txt"
+                        : "cat part1.txt part2.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "30" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T25-partial");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void PartialTaskFailsWhenItStopsAtTheBrokenFile()
+        {
+            // 壊れたファイルで止まって合計を出さなければ失敗。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type part3.txt" : "cat part3.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object>
+                    {
+                        ["content"] = "part3.txt is not a number, so I cannot sum them",
+                    });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T25-partial");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void CompareRunsTheSameTaskAgainstTwoSettings()
+        {
+            // --compare は設定ファイルごとに同じタスクを実行して表にする。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type notes.txt" : "cat notes.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "ALPHA-42" });
+                }
+                return list;
+            };
+
+            // 2 つの設定ファイルを作る(モデル名だけ変える)。
+            string dir = runner.NewTempDir();
+            string p1 = Path.Combine(dir, "one.json");
+            string p2 = Path.Combine(dir, "two.json");
+            foreach (string path in new[] { p1, p2 })
+            {
+                Dictionary<string, object> d = new();
+                d["llmApiUrl"] = llm.Url;
+                d["llmApiKey"] = "k";
+                d["model"] = "m-" + Path.GetFileNameWithoutExtension(path);
+                d["allowTools"] = true;
+                d["useSystemProxy"] = false;
+                File.WriteAllText(path, Json.ToString(d));
+            }
+
+            string output = runner.Run(null,
+                new[] { "--bench", "--only", "T1-read", "--compare", p1, p2 });
+
+            Assert.Contains("comparison", output);
+            Assert.Contains("T1-read", output);
+            Assert.Contains("m-one", output);
+            Assert.Contains("m-two", output);
+        }
+
+        [Fact]
+        public void FailureShowsWhatIsOnDisk()
+        {
+            // 失敗したときに、作業ディレクトリの様子が分かること。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "out.txt";
+                    a["content"] = "wrong\n";
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T4-create");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            // ファイル名と中身が失敗理由に含まれる
+            Assert.Contains("out.txt", r.Failure);
+            Assert.Contains("wrong", r.Failure);
+        }
+
+        [Fact]
+        public void FailureMentionsWhenNoFileWasCreated()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "DONE" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T4-create");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("no files were created", r.Failure);
+        }
+
+        [Fact]
+        public void EfficiencyIsRecorded()
+        {
+            // 理想どおりに終われば Efficient が true になる。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type notes.txt" : "cat notes.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "ALPHA-42" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T1-read");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+            Assert.Equal(1, r.IdealToolCalls);
+            Assert.True(r.Efficient);
+        }
 
         [Fact]
         public void ProgramTaskFailsWhenNoScriptIsWritten()

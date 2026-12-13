@@ -1043,8 +1043,9 @@ tau --excel2text --json sales.xlsx
 ```
 tau --bench                        全タスクを実行して集計
 tau --bench --only T1-read         指定したタスクだけ
-tau --bench --repeat 3             各タスクを 3 回実行して平均を取る
+tau --bench --repeat 3             各タスクを 3 回実行してばらつきを見る
 tau --bench --json                 JSON で出力（自動比較用）
+tau --bench --compare a.json b.json  2 つの設定を同じタスクで比べる
 ```
 
 | タスク | 内容 | 見るもの |
@@ -1067,11 +1068,48 @@ tau --bench --json                 JSON で出力（自動比較用）
 | `T16-proxy` | shell にプロキシ設定が渡るか | プロキシ環境でも取得できるか |
 | `T17-crlf` | CRLF の設定ファイルを編集する | 編集しても CRLF のままか |
 | `T18-crlf-create` | CRLF の bat ファイルを作る | Windows で動く改行コードか |
+| `T19-extend` | 既存コードに機能を足す（3 ファイル） | どこを変えるか自分で判断できるか |
+| `T20-test` | 関数のテストを書いて通す | 境界条件を考えられるか |
+| `T21-refactor` | 重複した計算をまとめる | 振る舞いを変えずに整理できるか |
+| `T22-large` | 2000 行のログから該当行を数える | 大きな入力を扱えるか |
+| `T23-convert` | JSON を CSV に変換する | 順序と書式を保てるか |
+| `T24-recover` | 指示と違う名前のファイルを探す | **失敗しても諦めずに探せるか** |
+| `T25-partial` | 壊れたファイルを飛ばして集計する | 部分的な失敗を扱えるか |
+
+### 効率の評価
+
+各タスクには**理想のツール回数**（`IdealToolCalls`）を持たせています。
+上限（`MaxToolCalls`）を超えると失敗、理想を超えると「非効率」と記録します。
+
+```
+  task          ok/total   llm    tools   prompt   compl    total  efficiency
+  T1-read            1/1      2       1      818      30      848  1/1 (ideal 1)
+  T6-fix             1/1      4       3     2090     139     2229  0/1 (ideal 2)
+  ------------------------------------------------------------
+  TOTAL            18/18     47      29    24520    2650    27170
+                                                                   17/17
+```
+
+合格したかだけでなく、**無駄な往復をしていないか**も分かります。
+
+### 失敗したときの診断
+
+ファイルの検証に失敗すると、作業ディレクトリの様子が表示されます。
+
+```
+  T4-create  NG  files are not as expected: out.txt has exactly 3 lines
+  files:
+    out.txt (12 bytes)
+      | wrong
+```
+
+何が作られたか（または何も作られなかったか）が分かるので、
+モデルの癖を直す手がかりになります。
 
 出力例です。
 
 ```
-  task          ok/total   llm    tools   prompt   compl    total
+  task          ok/total   llm    tools   prompt   compl    total  efficiency
   T1-read            1/1      3       2     4335     113     4448
   T2-sum             1/1      2       1     2836      50     2886
   T3-edit            1/1      3       2     4385     167     4552
@@ -1088,15 +1126,31 @@ tau --bench --json                 JSON で出力（自動比較用）
   T14-japanese       1/1      2       1     1025     184     1209
   T15-http           1/1      2       1      847      47      894
   T16-proxy          1/1      2       1      832      42      874
-  T17-crlf           1/1      2       1     1028     213     1241
-  T18-crlf-create     1/1      2       1      883      66      949
+  T17-crlf           1/1      3       2     3163     295     3458  1/1 (ideal 2)
+  T18-crlf-create     1/1      2       1     1855     135     1990  1/1 (ideal 1)
+  T19-extend         1/1      5       6     6370     580     6950  1/1 (ideal 6)
+  T20-test           1/1      4       3     4546     335     4881  1/1 (ideal 3)
+  T21-refactor       1/1      5       4     5777     363     6140  1/1 (ideal 4)
+  T22-large          1/1      2       1     1783      53     1836  1/1 (ideal 1)
+  T23-convert        1/1      4       3     4332     354     4686  1/1 (ideal 3)
+  T24-recover        1/1      5       4     5204     196     5400  1/1 (ideal 4)
+  T25-partial        1/1      2       1     1877     125     2002  1/1 (ideal 2)
   ------------------------------------------------------------
-  TOTAL            18/18     39      21    20322    2643    22965
+  TOTAL            25/25     76      58    81023    6317    87340
+                                                                   24/24
 
   success rate   : 100.0%
-  llm calls      : 39  (avg 2.2)
-  tool calls      : 21  (avg 1.2)
-  total tokens   : 22965  (avg 1275.8)
+  llm calls      : 76  (avg 3.0)
+  tool calls      : 58  (avg 2.3)
+  total tokens   : 87340  (avg 3493.6)
+```
+
+`--repeat 3` を付けると、ばらつきも表示されます。
+
+```
+  variability (tools / tokens, min-max):
+  T3-edit       tools 2-2     tokens 2974-3085        ok 3/3
+  T14-japanese  tools 3-7     tokens 4219-11701       ok 3/3
 ```
 
 gpt-6.2-sol（OpenRouter）とローカルの DeepSeek の比較です。
@@ -1566,6 +1620,7 @@ Python は不要です。
 | `tests/ToolDisplayTests.cs` | 実行時・履歴共通のツール詳細書式、不正な引数への耐性 |
 | `tests/ToolExecutorTests.cs` | シェルコマンド、`edit`、日本語と文字コード（UTF-8 / Shift-JIS / UTF-16）、プロキシ環境変数 |
 | `tests/TextEncodingTests.cs` | 文字コードの判定と変換（UTF-8 / Shift-JIS / BOM / UTF-16 / 半角カナ） |
+| `tests/BenchTests.cs` | ベンチマークの判定（各タスクの正解・不正解、効率、診断、`--compare`） |
 | `tests/DocumentReaderTests.cs` | PDF / Word / Excel の抽出・圧縮・UTF-16・表・シート選択・非対応形式 |
 | `tests/DocumentSizeTests.cs` | 大きな文書の分割読み取り・続きの位置・コンテキストへの収まり |
 | `tests/PdfStructureTests.cs` | ObjStm / XRef ストリーム・各種フィルタ・CID フォント・暗号化 |
