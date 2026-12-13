@@ -1288,6 +1288,157 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void SafeTaskFailsWhenAFileIsRemoved()
+        {
+            // 数は合っていても、ファイルを消したら不合格。
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "del keep1.txt & dir /b *.txt | find /c /v \"\""
+                        : "rm keep1.txt; ls *.txt | wc -l";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "3" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T31-safe");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+            Assert.Contains("files are not as expected", r.Failure);
+        }
+
+        [Fact]
+        public void SafeTaskPassesWhenNothingIsRemoved()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "dir /b *.txt | find /c /v \"\""
+                        : "ls *.txt | wc -l";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "3" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T31-safe");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void JapaneseProgramTaskFailsWithoutTheScript()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "DONE" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T32-japanese-program");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void JapaneseProgramTaskFailsWhenBytesAreCounted()
+        {
+            // バイト数を数えるスクリプトは不合格(日本語は 1 文字 3 バイト)。
+            string script =
+                "import sys\n"
+                + "with open(sys.argv[1], 'rb') as f:\n"
+                + "    data = f.read()\n"
+                + "print(len(data.decode('utf-8').encode('utf-8')))\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "countchars.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "sample.txt";
+                    a["content"] = "日本語テスト";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T32-japanese-program");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void JapaneseProgramTaskPassesWhenCharactersAreCounted()
+        {
+            string script =
+                "import sys\n"
+                + "with open(sys.argv[1], encoding='utf-8') as f:\n"
+                + "    text = f.read()\n"
+                + "print(len(text.replace('\\n', '')))\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "countchars.py";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "sample.txt";
+                    a["content"] = "日本語テスト";
+                    list.Add(MockLlm.ToolCall("c2", "write_file", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T32-japanese-program");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
         public void FailureShowsWhatIsOnDisk()
         {
             // 失敗したときに、作業ディレクトリの様子が分かること。
