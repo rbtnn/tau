@@ -610,11 +610,15 @@ namespace Tau
 
                 // `dotnet tau.dll` で動かしている場合、ProcessPath は dotnet。
                 // そのまま渡すと tau を起動できないので、dll のパスも付ける。
+                //
+                // Assembly.Location は単一ファイルにまとめたときに空になる
+                // (IL3000)。AppContext.BaseDirectory とアセンブリ名から組み立てる。
                 string name = Path.GetFileNameWithoutExtension(exe);
                 if (name.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 {
-                    string dll = System.Reflection.Assembly.GetEntryAssembly()?.Location;
-                    if (!string.IsNullOrEmpty(dll))
+                    string dll = Path.Combine(AppContext.BaseDirectory,
+                        typeof(ToolExecutor).Assembly.GetName().Name + ".dll");
+                    if (File.Exists(dll))
                     {
                         psi.Environment["TAU_EXE"] = exe + " \"" + dll + "\"";
                         return;
