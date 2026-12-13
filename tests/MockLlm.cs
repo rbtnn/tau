@@ -122,11 +122,6 @@ namespace Tau.Tests
                 return;
             }
 
-            res.StatusCode = 200;
-            res.ContentType = "text/event-stream; charset=utf-8";
-            res.SendChunked = true;
-            Stream o = res.OutputStream;
-
             IEnumerable<Dictionary<string, object>> deltas;
             try
             {
@@ -138,6 +133,53 @@ namespace Tau.Tests
             {
                 deltas = new List<Dictionary<string, object>>();
             }
+
+            // 要約などの非ストリーミング要求(stream=false)には、
+            // ストリーミングではなく通常の JSON を返す。
+            bool stream = req != null
+                && req.ContainsKey("stream")
+                && Json.AsString(req["stream"]) == "true";
+
+            if (!stream)
+            {
+                // デルタをまとめて 1 つの応答にする。
+                string text = "";
+                List<object> toolCalls = new();
+                foreach (Dictionary<string, object> d in deltas)
+                {
+                    if (d.ContainsKey("content")) text += Json.AsString(d["content"]);
+                    if (d.ContainsKey("tool_calls") && d["tool_calls"] is List<object> tc)
+                        toolCalls.AddRange(tc);
+                }
+
+                Dictionary<string, object> msg = new();
+                msg["role"] = "assistant";
+                msg["content"] = text;
+                if (toolCalls.Count > 0) msg["tool_calls"] = toolCalls;
+
+                Dictionary<string, object> choice = new();
+                choice["index"] = 0;
+                choice["message"] = msg;
+                choice["finish_reason"] = toolCalls.Count > 0 ? "tool_calls" : "stop";
+
+                Dictionary<string, object> root = new();
+                root["id"] = "c";
+                root["object"] = "chat.completion";
+                root["model"] = "m";
+                root["choices"] = new List<object> { choice };
+
+                byte[] jb = Encoding.UTF8.GetBytes(Json.ToString(root));
+                res.StatusCode = 200;
+                res.ContentType = "application/json; charset=utf-8";
+                res.ContentLength64 = jb.Length;
+                res.OutputStream.Write(jb, 0, jb.Length);
+                return;
+            }
+
+            res.StatusCode = 200;
+            res.ContentType = "text/event-stream; charset=utf-8";
+            res.SendChunked = true;
+            Stream o = res.OutputStream;
 
             foreach (Dictionary<string, object> d in deltas)
             {

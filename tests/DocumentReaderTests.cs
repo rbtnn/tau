@@ -632,18 +632,77 @@ namespace Tau.Tests
             Assert.Contains("does not exist", Json.AsString(d["error"]));
         }
 
-        [Fact]
-        public void ReadDocumentIsRegisteredAsATool()
+        static List<string> ToolNames(List<object> defs)
         {
-            List<object> tools = ToolExecutor.Definitions();
-            bool found = false;
-            foreach (object o in tools)
+            List<string> names = new();
+            foreach (object o in defs)
             {
                 Dictionary<string, object> t = o as Dictionary<string, object>;
                 Dictionary<string, object> f = t["function"] as Dictionary<string, object>;
-                if (Json.AsString(f["name"]) == "read_document") found = true;
+                names.Add(Json.AsString(f["name"]));
             }
-            Assert.True(found, "read_document must be offered to the LLM");
+            return names;
+        }
+
+        [Fact]
+        public void ReadPdfIsOfferedByDefault()
+        {
+            // PDF は既定で読める。
+            List<string> names = ToolNames(ToolExecutor.Definitions());
+            Assert.Contains("read_pdf", names);
+        }
+
+        [Fact]
+        public void OfficeToolsAreHiddenByDefault()
+        {
+            // Word と Excel は既定では送らない(設定 officeTools)。
+            List<string> names = ToolNames(ToolExecutor.Definitions());
+            Assert.DoesNotContain("read_docx", names);
+            Assert.DoesNotContain("read_xlsx", names);
+        }
+
+        [Fact]
+        public void OfficeToolsAreOfferedWhenEnabled()
+        {
+            Config cfg = new("");
+            cfg.OfficeTools = true;
+
+            List<string> names = ToolNames(ToolExecutor.Definitions(cfg));
+            Assert.Contains("read_pdf", names);
+            Assert.Contains("read_docx", names);
+            Assert.Contains("read_xlsx", names);
+        }
+
+        [Fact]
+        public void ReadPdfRejectsOtherExtensions()
+        {
+            // read_pdf に .docx を渡したら、使うべきツールを案内する。
+            string path = MakeDocx();
+
+            string json = ToolExecutor.Execute("read_pdf",
+                Json.ToString(new Dictionary<string, object> { ["path"] = path }),
+                new Config(""));
+            Dictionary<string, object> d = Result(json);
+
+            Assert.True(d.ContainsKey("error"));
+            Assert.Contains("read_docx", Json.AsString(d["error"]));
+        }
+
+        [Fact]
+        public void ReadXlsxIsRejectedWhenDisabled()
+        {
+            string path = MakeXlsx();
+
+            Config cfg = new("");
+            cfg.AllowTools = true;
+            cfg.OfficeTools = false;
+
+            string json = ToolExecutor.Execute("read_xlsx",
+                Json.ToString(new Dictionary<string, object> { ["path"] = path }), cfg);
+            Dictionary<string, object> d = Result(json);
+
+            Assert.True(d.ContainsKey("error"));
+            Assert.Contains("officeTools", Json.AsString(d["error"]));
         }
 
         // ---------------- 実ファイルに近い構造 ----------------
@@ -686,13 +745,18 @@ namespace Tau.Tests
         }
 
         [Theory]
-        [InlineData("read_pdf")]
-        [InlineData("read_docx")]
-        [InlineData("read_xlsx")]
-        [InlineData("read_document")]
-        public void AliasesMapToReadDocument(string name)
+        [InlineData("read_pdf", "read_pdf")]
+        [InlineData("pdf", "read_pdf")]
+        [InlineData("read_docx", "read_docx")]
+        [InlineData("word", "read_docx")]
+        [InlineData("read_xlsx", "read_xlsx")]
+        [InlineData("excel", "read_xlsx")]
+        [InlineData("read_document", "read_document")]
+        [InlineData("document", "read_document")]
+        public void AliasesMapToTheirOwnTool(string name, string expected)
         {
-            Assert.Equal("read_document", ToolExecutor.NormalizeNamePublic(name));
+            // 形式ごとのツールは別名でもそれぞれのツールに解決する。
+            Assert.Equal(expected, ToolExecutor.NormalizeNamePublic(name));
         }
     }
 }

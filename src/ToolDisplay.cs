@@ -28,7 +28,8 @@ namespace Tau
             if (name == "shell") return cmd;
             if (name == "read_file" || name == "write_file" || name == "list_dir")
                 return pattern.Length > 0 ? path + "  [" + pattern + "]" : path;
-            if (name == "read_document")
+            if (name == "read_document" || name == "read_pdf"
+                || name == "read_docx" || name == "read_xlsx")
             {
                 string detail = sheet.Length > 0 ? path + "  [" + sheet + "]" : path;
                 string offset = Arg(args, "offset");

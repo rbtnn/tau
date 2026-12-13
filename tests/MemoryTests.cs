@@ -115,10 +115,8 @@ namespace Tau.Tests
 
         // ---------------- ツール経由 ----------------
 
-        [Fact]
-        public void MemoryToolsAreDefined()
+        static List<string> ToolNames(List<object> defs)
         {
-            List<object> defs = ToolExecutor.Definitions();
             List<string> names = new();
             foreach (object o in defs)
             {
@@ -126,6 +124,35 @@ namespace Tau.Tests
                 Dictionary<string, object> fn = d["function"] as Dictionary<string, object>;
                 names.Add(Json.AsString(fn["name"]));
             }
+            return names;
+        }
+
+        [Fact]
+        public void MemoryToolsAreHiddenByDefault()
+        {
+            // 既定ではメモリツールを送らない。
+            // 定義が毎回のリクエストに載ってトークンを使うため。
+            // メモリの内容はシステムプロンプトに含まれるので参照はできる。
+            List<string> names = ToolNames(ToolExecutor.Definitions());
+
+            Assert.DoesNotContain("memory_read", names);
+            Assert.DoesNotContain("memory_write", names);
+            Assert.DoesNotContain("memory_append", names);
+            Assert.DoesNotContain("memory_clear", names);
+
+            // 他のツールは残っている
+            Assert.Contains("shell", names);
+            Assert.Contains("read_file", names);
+        }
+
+        [Fact]
+        public void MemoryToolsAreDefinedWhenEnabled()
+        {
+            var cfg = new Config("");
+            cfg.MemoryTools = true;
+
+            List<string> names = ToolNames(ToolExecutor.Definitions(cfg));
+
             Assert.Contains("memory_read", names);
             Assert.Contains("memory_write", names);
             Assert.Contains("memory_append", names);
@@ -133,10 +160,41 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void MemoryToolStillWorksWhenEnabled()
+        {
+            // 実装は残っている。有効にすれば従来どおり使える。
+            var cfg = new Config("");
+            cfg.AllowTools = true;
+            cfg.MemoryTools = true;
+
+            string r = ToolExecutor.Execute("memory_append",
+                Json.ToString(new Dictionary<string, object> { ["text"] = "note" }), cfg);
+
+            Dictionary<string, object> d = Json.Parse(r) as Dictionary<string, object>;
+            Assert.Equal("true", Json.AsString(d["ok"]));
+        }
+
+        [Fact]
+        public void MemoryToolIsRejectedWhenDisabled()
+        {
+            // 既定ではツールとして使えない(モデルからは見えない)。
+            var cfg = new Config("");
+            cfg.AllowTools = true;
+            cfg.MemoryTools = false;
+
+            string r = ToolExecutor.Execute("memory_read", "{}", cfg);
+            Dictionary<string, object> d = Json.Parse(r) as Dictionary<string, object>;
+
+            // エラーを返す(未知のツール扱い)
+            Assert.True(d.ContainsKey("error"), r);
+        }
+
+        [Fact]
         public void MemoryWriteToolStoresText()
         {
             var cfg = new Config("");
             cfg.AllowTools = true;
+            cfg.MemoryTools = true;
             string result = ToolExecutor.Execute("memory_write",
                 "{\"text\":\"ツールから書いた\"}", cfg);
 
@@ -150,6 +208,7 @@ namespace Tau.Tests
         {
             var cfg = new Config("");
             cfg.AllowTools = true;
+            cfg.MemoryTools = true;
             ToolExecutor.Execute("memory_write", "{\"text\":\"1行目\"}", cfg);
             ToolExecutor.Execute("memory_append", "{\"text\":\"2行目\"}", cfg);
 
@@ -161,6 +220,7 @@ namespace Tau.Tests
         {
             var cfg = new Config("");
             cfg.AllowTools = true;
+            cfg.MemoryTools = true;
             ToolExecutor.Execute("memory_write", "{\"text\":\"読むべき内容\"}", cfg);
 
             string result = ToolExecutor.Execute("memory_read", "{}", cfg);
@@ -173,6 +233,7 @@ namespace Tau.Tests
         {
             var cfg = new Config("");
             cfg.AllowTools = true;
+            cfg.MemoryTools = true;
             ToolExecutor.Execute("memory_write", "{\"text\":\"消す\"}", cfg);
             ToolExecutor.Execute("memory_clear", "{}", cfg);
             Assert.Equal("", Memory.Load());
@@ -183,6 +244,7 @@ namespace Tau.Tests
         {
             var cfg = new Config("");
             cfg.AllowTools = true;
+            cfg.MemoryTools = true;
             cfg.MemoryMaxChars = 10;
 
             StringBuilder sb = new();
@@ -201,6 +263,7 @@ namespace Tau.Tests
         {
             var cfg = new Config("");
             cfg.AllowTools = true;
+            cfg.MemoryTools = true;
             cfg.MemoryMaxChars = 20;
             ToolExecutor.Execute("memory_write", "{\"text\":\"123456789012345\"}", cfg);
 
@@ -300,7 +363,8 @@ namespace Tau.Tests
                     list.Add(new Dictionary<string, object> { ["content"] = "覚えました" });
                 return list;
             };
-            runner.WriteConfig(llm.Url, allowTools: true);
+            // メモリツールは既定では送らないので、この試験では有効にする。
+            runner.WriteConfig(llm.Url, allowTools: true, memoryTools: true);
 
             string output = runner.Run("覚えて\n/exit\n");
             Assert.Contains("覚えました", output);

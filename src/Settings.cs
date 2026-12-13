@@ -49,6 +49,18 @@ namespace Tau
                 Help = "Model name to use" },
             new Field { Key = "allowTools", Label = "Allow Tools", Kind = "bool",
                 Help = "Allow tool execution (true/false)" },
+            new Field { Key = "officeTools", Label = "Office Tools", Kind = "bool",
+                Help = "Expose read_docx and read_xlsx as tools. Off by default:"
+                    + " fewer people need them, and their definitions cost tokens on"
+                    + " every request. read_pdf is always available" },
+            new Field { Key = "extraTools", Label = "Extra Tools", Kind = "bool",
+                Help = "Expose list_dir and curl as tools. Off by default: both can"
+                    + " be done with shell (ls/dir, curl), and their definitions cost"
+                    + " tokens on every request" },
+            new Field { Key = "memoryTools", Label = "Memory Tools", Kind = "bool",
+                Help = "Expose memory_read/write/append/clear as tools."
+                    + " Off by default: the memory is already in the system prompt,"
+                    + " and the four tool definitions cost tokens on every request" },
             new Field { Key = "emitReasoning", Label = "Emit Reasoning", Kind = "bool",
                 Help = "Show reasoning (true/false)" },
             new Field { Key = "contextWindow", Label = "Context Window", Kind = "int",
@@ -130,6 +142,9 @@ namespace Tau
                         else if (s == "false" || s == "0" || s == "off" || s == "no" || s == "n") b = false;
                         else return false;
                         if (f.Key == "allowTools") cfg.AllowTools = b;
+                        else if (f.Key == "memoryTools") cfg.MemoryTools = b;
+                        else if (f.Key == "extraTools") cfg.ExtraTools = b;
+                        else if (f.Key == "officeTools") cfg.OfficeTools = b;
                         else if (f.Key == "emitReasoning") cfg.EmitReasoning = b;
                         else if (f.Key == "useSystemProxy") cfg.UseSystemProxy = b;
                         return true;

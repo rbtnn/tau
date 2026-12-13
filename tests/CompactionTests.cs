@@ -53,7 +53,11 @@ namespace Tau.Tests
                 if (IsSummaryRequest(req)) return SummaryReply();
                 int n = MockLlm.ToolResultCount(req);
                 List<Dictionary<string, object>> list = new();
-                list.Add(MockLlm.ToolCall("c" + n, name, "{\"path\":\".\"}"));
+                // ツール名に合った引数にする(shell は cmd が要る)
+                string args = (name == "shell")
+                    ? "{\"cmd\":\"echo hi\"}"
+                    : "{\"path\":\".\"}";
+                list.Add(MockLlm.ToolCall("c" + n, name, args));
                 return list;
             };
         }
@@ -306,22 +310,29 @@ namespace Tau.Tests
         }
 
         [Fact]
-        public void StillFailsWhenLlmNeverFinishes()
+        public void StopsGracefullyWhenLlmNeverFinishes()
         {
-            // 何度コンパクトしてもツールを呼び続けるなら、最後はエラー
-            llm.Reply = AlwaysTool("list_dir");
+            // 何度コンパクトしてもツールを呼び続ける場合。
+            // 以前は例外で終わっていたが、アプリを止めないよう
+            // それまでの内容を報告して正常に戻る。
+            llm.Reply = AlwaysTool("shell");
             runner.WriteConfig(llm.Url, allowTools: true);
 
             string output = runner.Run("終わらない作業\n/exit\n");
 
-            Assert.Contains("too many tool iterations", output);
+            // 途中で止まったことを伝える
+            Assert.Contains("Stopped after", output);
+            Assert.Contains("tool iterations without a final answer", output);
+
+            // アプリは止まらず、対話に戻っている(/exit が効いている)
+            Assert.Contains("Bye.", output);
         }
 
         [Fact]
         public void CompactionIsBounded()
         {
             // 無限に続かないこと(回数に上限がある)
-            llm.Reply = AlwaysTool("list_dir");
+            llm.Reply = AlwaysTool("shell");
             runner.WriteConfig(llm.Url, allowTools: true);
 
             runner.Run("終わらない作業\n/exit\n");
@@ -334,10 +345,17 @@ namespace Tau.Tests
         [Fact]
         public void SessionRemainsConsistentAfterCompaction()
         {
-            llm.Reply = ToolUntilContinue("list_dir", "完了です");
-            runner.WriteConfig(llm.Url, allowTools: true);
-            // 直近に残す量を小さくして、要約が実際に走るようにする
-            runner.Run("", new[] { "--config", "set", "keepRecentTokens", "200" });
+            // 常にツールを呼ぶモックにして、必ず上限まで回す。
+            // (ToolUntilContinue は Continue で止まるので、整理まで届かない)
+            llm.Reply = AlwaysTool("shell");
+            // usage を返して、実際のトークン数で判定させる
+            llm.SendUsage = true;
+            llm.UsagePrompt = 1000;
+            llm.UsageCompletion = 50;
+
+            // 閾値をごく小さくして、数回のやりとりで整理が走るようにする。
+            runner.WriteConfig(llm.Url, allowTools: true,
+                contextWindow: 600, reserveTokens: 100, keepRecentTokens: 50);
 
             string output = runner.Run("長い作業\n/exit\n");
 
@@ -350,7 +368,8 @@ namespace Tau.Tests
 
             // contextStart が進んでいること(要約が行われた証拠)
             int start = Json.AsInt(s.ContainsKey("contextStart") ? s["contextStart"] : 0);
-            Assert.True(start > 0, "contextStart should advance after compaction");
+            Assert.True(start > 0, "contextStart should advance after compaction\n"
+                + "requests=" + llm.Requests.Count + "\noutput:\n" + output);
         }
 
         [Fact]
@@ -365,6 +384,108 @@ namespace Tau.Tests
             string summary = Json.AsString(s.ContainsKey("summary") ? s["summary"] : "");
             // 要約は LLM が返したもの(このモックではツール呼び出しなので空でもよい)
             Assert.NotNull(summary);
+        }
+
+        // ---- ここから、発動タイミングの調整に関するテスト ----
+
+        [Fact]
+        public void SummaryFailureKeepsTheContextIntact()
+        {
+            // 要約リクエストが失敗しても、ContextStart を進めない。
+            // 進めてしまうと、要約されないまま古い会話が失われる。
+            llm.Reply = req =>
+            {
+                if (IsSummaryRequest(req)) return new List<Dictionary<string, object>>();  // 空
+                return AlwaysTool("shell")(req);
+            };
+            llm.SendUsage = true;
+            llm.UsagePrompt = 5000;
+            llm.UsageCompletion = 10;
+
+            runner.WriteConfig(llm.Url, allowTools: true,
+                contextWindow: 600, reserveTokens: 100, keepRecentTokens: 50);
+
+            string output = runner.Run("長い作業\n/exit\n");
+
+            // 要約できなかったことを伝えている
+            Assert.Contains("could not summarise", output);
+
+            // アプリは止まらず、対話に戻っている
+            Assert.Contains("Bye.", output);
+
+            // ContextStart は進んでいない(内容を捨てていない)
+            Dictionary<string, object> s = runner.LastSession();
+            int start = Json.AsInt(s.ContainsKey("contextStart") ? s["contextStart"] : 0);
+            Assert.Equal(0, start);
+        }
+
+        [Fact]
+        public void DoesNotSummariseRepeatedlyInOneTurn()
+        {
+            // 1 ターンの中で何度も要約しない(要約リクエストの連発を防ぐ)。
+            llm.Reply = AlwaysTool("shell");
+            llm.SendUsage = true;
+            llm.UsagePrompt = 5000;
+            llm.UsageCompletion = 10;
+
+            runner.WriteConfig(llm.Url, allowTools: true,
+                contextWindow: 600, reserveTokens: 100, keepRecentTokens: 50);
+
+            runner.Run("長い作業\n/exit\n");
+
+            int summaries = 0;
+            foreach (Dictionary<string, object> req in llm.Requests)
+                if (IsSummaryRequest(req)) summaries++;
+
+            // ツール上限の整理が最大 3 回(round 0..2)、
+            // 各ラウンドの最初に 1 回ずつ。上限まで回っても
+            // 反復ごとに要約していないことを確かめる。
+            // (反復ごとだと 10 回を超える)
+            Assert.True(summaries <= 6,
+                "summarised too many times: " + summaries);
+        }
+
+        [Fact]
+        public void StopsWithoutThrowingWhenTheConversationIsTooLong()
+        {
+            // コンテキスト超過(HTTP 400)を模擬する。
+            // アプリは止まらず、説明を返して対話に戻る。
+            llm.Reply = AlwaysTool("shell");
+            llm.ForceStatus = 400;
+            llm.ForceBody = "{\"error\":{\"message\":\"context_length_exceeded\"}}";
+
+            runner.WriteConfig(llm.Url, allowTools: true,
+                contextWindow: 600, reserveTokens: 100, keepRecentTokens: 50);
+
+            string output = runner.Run("長い作業\n/exit\n");
+
+            // アプリは止まらず、対話に戻っている
+            Assert.Contains("Bye.", output);
+        }
+
+        [Fact]
+        public void KeepsAtMostHalfTheThreshold()
+        {
+            // keepRecentTokens が閾値に近くても、閾値の半分までに抑える。
+            // そうしないと、整理した直後にまた整理が走ってしまう。
+            llm.Reply = AlwaysTool("shell");
+            llm.SendUsage = true;
+            llm.UsagePrompt = 5000;
+            llm.UsageCompletion = 10;
+
+            // keepRecentTokens を閾値(500)より大きく指定する。
+            runner.WriteConfig(llm.Url, allowTools: true,
+                contextWindow: 600, reserveTokens: 100, keepRecentTokens: 5000);
+
+            string output = runner.Run("長い作業\n/exit\n");
+
+            // アプリは止まらず、対話に戻っている
+            Assert.Contains("Bye.", output);
+
+            // 整理は行われている(極端に大きな keep で無効化されていない)
+            Dictionary<string, object> s = runner.LastSession();
+            int start = Json.AsInt(s.ContainsKey("contextStart") ? s["contextStart"] : 0);
+            Assert.True(start > 0, "contextStart should still advance\noutput:\n" + output);
         }
     }
 }

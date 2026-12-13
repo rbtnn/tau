@@ -90,10 +90,14 @@ namespace Tau.Tests
         }
 
         [Theory]
-        [InlineData("memory_read", "{}")]
-        [InlineData("list_dir", "{\"path\":\".\"}")]
+        [InlineData("read_file", "{\"path\":\"note.txt\"}")]
+        [InlineData("shell", "{\"cmd\":\"echo hello\"}")]
         public void ToolLoopPreservesExplicitNameAndCallId(string name, string args)
         {
+            // read_file の試験用に、作業ディレクトリへファイルを置く
+            File.WriteAllText(Path.Combine(runner.WorkDir, "note.txt"), "hello\n",
+                Encoding.UTF8);
+
             llm.Reply = req => MockLlm.ToolResultCount(req) == 0
                 ? new[] { MockLlm.ToolCall("original-call-id", name, args) }
                 : new[] { new Dictionary<string, object> { ["content"] = "done" } };

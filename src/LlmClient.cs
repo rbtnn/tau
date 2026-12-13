@@ -336,7 +336,7 @@ namespace Tau
             if (stream) body["stream"] = true;
             if (useTools && cfg.AllowTools)
             {
-                body["tools"] = ToolExecutor.Definitions();
+                body["tools"] = ToolExecutor.Definitions(cfg);
                 body["tool_choice"] = "auto";
             }
             return body;

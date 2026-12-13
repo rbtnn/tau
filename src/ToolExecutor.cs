@@ -76,10 +76,20 @@ namespace Tau
                 case "http":
                 case "fetch":
                     return "curl";
-                case "read_document":
+                // 形式ごとの読み取りは、それぞれ別のツールとして扱う。
                 case "read_pdf":
+                case "pdf":
+                    return "read_pdf";
                 case "read_docx":
+                case "docx":
+                case "word":
+                    return "read_docx";
                 case "read_xlsx":
+                case "xlsx":
+                case "excel":
+                    return "read_xlsx";
+                // 旧名。拡張子で振り分ける。
+                case "read_document":
                 case "document":
                 case "extract_text":
                     return "read_document";
@@ -102,10 +112,23 @@ namespace Tau
             if (args == null) args = new();
 
             if (args.ContainsKey("cmd")) return "shell";
-            if (args.ContainsKey("sheet")) return "read_document";
             if (args.ContainsKey("content") && args.ContainsKey("path")) return "write_file";
             if (args.ContainsKey("pattern")) return "list_dir";
-            if (args.ContainsKey("path")) return "read_file";
+            if (args.ContainsKey("url")) return "curl";
+
+            if (args.ContainsKey("path"))
+            {
+                // 拡張子から読み取りツールを選ぶ。sheet は Excel の印。
+                string path = Json.AsString(args["path"]);
+                string ext = Path.GetExtension(path ?? "").ToLowerInvariant();
+
+                string byExt = ToolForExtension(ext);
+                if (byExt != null) return byExt;
+
+                // 拡張子が無い/分からないときは sheet の有無で判断する
+                if (args.ContainsKey("sheet")) return "read_xlsx";
+                return "read_file";
+            }
             return "shell";
         }
 
@@ -127,33 +150,99 @@ namespace Tau
                     return ReadFile(Json.AsString(Get(args, "path")));
                 case "write_file":
                     return WriteFile(Json.AsString(Get(args, "path")), Json.AsString(Get(args, "content")));
+                // list_dir と curl は既定では使えない(設定 extraTools)。
+                // shell で代用できるので、モデルには送っていない。
                 case "list_dir":
+                    if (!ExtraEnabled(cfg)) return ExtraDisabled("list_dir", "ls or dir");
                     return ListDir(Json.AsString(Get(args, "path")), Json.AsString(Get(args, "pattern")));
                 case "curl":
+                    if (!ExtraEnabled(cfg)) return ExtraDisabled("curl", "the curl command");
                     return Curl(cfg, Json.AsString(Get(args, "url")),
                         Json.AsString(Get(args, "method")),
                         args.ContainsKey("headers") ? args["headers"] : null,
                         Json.AsString(Get(args, "body")));
+                // 形式ごとの読み取り。拡張子が合わなければエラーにする。
+                case "read_pdf":
+                    return ReadTyped("pdf", ".pdf", Json.AsString(Get(args, "path")),
+                        null, 0, Json.AsInt(Get(args, "offset")));
+                case "read_docx":
+                    if (!OfficeEnabled(cfg)) return OfficeDisabled("read_docx");
+                    return ReadTyped("word", ".docx", Json.AsString(Get(args, "path")),
+                        null, 0, Json.AsInt(Get(args, "offset")));
+                case "read_xlsx":
+                    if (!OfficeEnabled(cfg)) return OfficeDisabled("read_xlsx");
+                    return ReadTyped("excel", ".xlsx", Json.AsString(Get(args, "path")),
+                        Json.AsString(Get(args, "sheet")),
+                        Json.AsInt(Get(args, "maxRows")),
+                        Json.AsInt(Get(args, "offset")));
+
+                // 旧名。互換のため残す(モデルには送らない)。
                 case "read_document":
                     return ReadDocument(Json.AsString(Get(args, "path")),
                         Json.AsString(Get(args, "sheet")),
                         Json.AsInt(Get(args, "maxRows")),
                         Json.AsInt(Get(args, "offset")),
                         Json.AsInt(Get(args, "limit")));
+                // メモリのツール。実装は残してあるが、既定では使えない
+                // (設定 memoryTools で有効にする)。モデルには送っていないので、
+                // 呼ばれた場合はエラーにして、無効であることを伝える。
                 case "memory_read":
+                    if (!MemoryEnabled(cfg)) return MemoryDisabled();
                     return MemoryRead(cfg);
                 case "memory_write":
+                    if (!MemoryEnabled(cfg)) return MemoryDisabled();
                     return MemoryWrite(Json.AsString(Get(args, "text")), cfg);
                 case "memory_append":
+                    if (!MemoryEnabled(cfg)) return MemoryDisabled();
                     return MemoryAppend(Json.AsString(Get(args, "text")), cfg);
                 case "memory_clear":
+                    if (!MemoryEnabled(cfg)) return MemoryDisabled();
                     return MemoryClear(cfg);
                 default:
                     return Err("unknown tool: " + name
-                        + " (available: shell/read_file/write_file/list_dir/curl"
-                        + "/read_document"
-                        + "/memory_read/memory_write/memory_append/memory_clear)");
+                        + " (available: shell/read_file/write_file/read_document)");
             }
+        }
+
+        // read_docx / read_xlsx をツールとして使えるか。
+        static bool OfficeEnabled(Config cfg)
+        {
+            return cfg != null && cfg.OfficeTools;
+        }
+
+        static string OfficeDisabled(string name)
+        {
+            return Err(name + " is turned off. To read Word and Excel files,"
+                + " enable officeTools in the settings"
+                + " (`tau --config set officeTools true`)."
+                + " PDF files can still be read with read_pdf.");
+        }
+
+        // list_dir / curl をツールとして使えるか。
+        static bool ExtraEnabled(Config cfg)
+        {
+            return cfg != null && cfg.ExtraTools;
+        }
+
+        static string ExtraDisabled(string name, string alternative)
+        {
+            return Err(name + " is turned off; use shell with " + alternative
+                + " instead. To enable the tool, set extraTools in the settings"
+                + " (`tau --config set extraTools true`).");
+        }
+
+        // メモリをツールとして使えるか。
+        static bool MemoryEnabled(Config cfg)
+        {
+            return cfg != null && cfg.MemoryTools;
+        }
+
+        static string MemoryDisabled()
+        {
+            return Err("the memory tools are turned off."
+                + " The memory is included in the system prompt, so you can already"
+                + " read it; to write to it, enable memoryTools in the settings"
+                + " (`tau --config set memoryTools true`).");
         }
 
         // ---------------- ツール定義 ----------------
@@ -185,15 +274,24 @@ namespace Tau
             return tool;
         }
 
+        // 引数なし版。メモリツールは含めない(既定)。
         public static List<object> Definitions()
+        {
+            return Definitions(null);
+        }
+
+        // モデルに送るツールの一覧。
+        //
+        // メモリツールは cfg.MemoryTools が true のときだけ含める。
+        // 4 つの定義で毎回 600 文字ほど増えるため、既定では送らない。
+        // メモリの内容はシステムプロンプトに含まれるので参照はできる。
+        public static List<object> Definitions(Config cfg)
         {
             List<object> tools = new();
 
             tools.Add(Func("shell",
-                "Run a command on the local machine. "
-                + "Returns stdout, stderr and the exit code. "
-                + "Use it for any shell command, including file and directory operations "
-                + "and running programs.",
+                "Run a shell command; returns stdout, stderr and the exit code."
+                + " Use it for file and directory operations and running programs.",
                 new string[] { "cmd" },
                 new string[][] {
                     new string[] { "cmd", "string", "Command line to run (e.g. dir /b)" }
@@ -214,51 +312,84 @@ namespace Tau
                     new string[] { "content", "string", "Text to write" }
                 }));
 
-            tools.Add(Func("read_document",
-                "Read the text of a PDF, Word (.docx) or Excel (.xlsx) file. "
-                + "No Office installation is needed; the file is parsed directly. "
-                + "For Excel, every sheet is returned with cells separated by tabs. "
-                + "Use it instead of read_file for these formats. "
-                + "Long documents are returned in chunks: when the result says "
-                + "truncated=true, call it again with the nextOffset value to read the rest.",
+            // 文書の読み取りは形式ごとにツールを分ける。
+            //
+            // 1 つの read_document にまとめると、どの形式でも Excel 用の
+            // パラメータ(sheet / maxRows)まで載ってしまう。形式ごとに
+            // 分ければ、必要なパラメータだけを送れる。
+            // どれも既定値を持たせ、説明は短くしてある(定義は毎回の
+            // リクエストに載るため、長さがそのままトークンになる)。
+            tools.Add(Func("read_pdf",
+                "Read a PDF file. Continue with offset=nextOffset when truncated=true.",
                 new string[] { "path" },
                 new string[][] {
-                    new string[] { "path", "string", "Path of the .pdf, .docx or .xlsx file" },
-                    new string[] { "sheet", "string",
-                        "Excel only: the sheet name to read. Defaults to all sheets" },
-                    new string[] { "maxRows", "integer",
-                        "Excel only: maximum rows per sheet. Defaults to 200" },
-                    new string[] { "offset", "integer",
-                        "Start position in characters. Use nextOffset from the previous result to continue" },
-                    new string[] { "limit", "integer",
-                        "Maximum characters to return. Defaults to 16000" }
+                    new string[] { "path", "string", ".pdf path" },
+                    new string[] { "offset", "integer", "Start position" },
                 }));
 
-            tools.Add(Func("list_dir",
-                "List the files and subdirectories in a directory.",
-                new string[] { "path" },
-                new string[][] {
-                    new string[] { "path", "string", "Directory to list" },
-                    new string[] { "pattern", "string",
-                        "Glob pattern to filter files (e.g. *.txt). Defaults to *" }
-                }));
+            // read_docx と read_xlsx は既定では送らない(設定 officeTools)。
+            // 使う人のほうが少ないうえ、定義が毎回のリクエストに載るため。
+            // 実装は残してあり、有効にすれば従来どおり使える。
+            if (cfg != null && cfg.OfficeTools)
+            {
+                tools.Add(Func("read_docx",
+                    "Read a .docx file. Continue with offset=nextOffset when truncated=true.",
+                    new string[] { "path" },
+                    new string[][] {
+                        new string[] { "path", "string", ".docx path" },
+                        new string[] { "offset", "integer", "Start position" },
+                    }));
 
-            tools.Add(Func("curl",
-                "Send an HTTP/HTTPS request and return the response. "
-                + "Uses the configured proxy when one is set.",
-                new string[] { "url" },
-                new string[][] {
-                    new string[] { "url", "string", "URL to request" },
-                    new string[] { "method", "string",
-                        "HTTP method (e.g. GET, POST). Defaults to POST when a body is given, otherwise GET" },
-                    new string[] { "headers", "object", "Additional HTTP headers" },
-                    new string[] { "body", "string", "Request body" }
-                }));
+                tools.Add(Func("read_xlsx",
+                    "Read an .xlsx file (cells tab separated)."
+                    + " Continue with offset=nextOffset when truncated=true.",
+                    new string[] { "path" },
+                    new string[][] {
+                        new string[] { "path", "string", ".xlsx path" },
+                        new string[] { "sheet", "string", "Sheet name" },
+                        new string[] { "maxRows", "integer", "Rows per sheet" },
+                        new string[] { "offset", "integer", "Start position" },
+                    }));
+            }
+
+            // list_dir と curl は shell で代用できる(list_dir は ls/dir、
+            // curl は curl コマンド)。定義が毎回のリクエストに載るため、
+            // 既定では送らない。設定 extraTools で有効にできる。
+            bool extra = cfg != null && cfg.ExtraTools;
+
+            if (extra)
+            {
+                tools.Add(Func("list_dir",
+                    "List the files and subdirectories in a directory.",
+                    new string[] { "path" },
+                    new string[][] {
+                        new string[] { "path", "string", "Directory to list" },
+                        new string[] { "pattern", "string",
+                            "Glob pattern to filter files (e.g. *.txt). Defaults to *" }
+                    }));
+
+                tools.Add(Func("curl",
+                    "Send an HTTP/HTTPS request and return the response. "
+                    + "Uses the configured proxy when one is set.",
+                    new string[] { "url" },
+                    new string[][] {
+                        new string[] { "url", "string", "URL to request" },
+                        new string[] { "method", "string",
+                            "HTTP method (e.g. GET, POST). Defaults to POST when a body is given, otherwise GET" },
+                        new string[] { "headers", "object", "Additional HTTP headers" },
+                        new string[] { "body", "string", "Request body" }
+                    }));
+            }
 
             // ---- メモリ ----
             //
             // システムプロンプトとは別に、セッションをまたいで残したい
             // 覚え書きを読み書きする。容量には上限がある。
+            //
+            // 既定では送らない(設定 memoryTools で有効にできる)。
+            // 実装は残してあり、有効にすれば従来どおり使える。
+            if (cfg == null || !cfg.MemoryTools) return tools;
+
             tools.Add(Func("memory_read",
                 "Read your saved memory. The memory is shared across all sessions "
                 + "and is already included in your system prompt, but you can call "
@@ -373,6 +504,55 @@ namespace Tau
             catch (Exception ex)
             {
                 return Err("write_file failed: " + ex.Message);
+            }
+        }
+
+        // 形式を指定して読む。拡張子が合わない場合は、使うべきツールを案内する。
+        static string ReadTyped(string kind, string expectedExt, string path,
+                                string sheet, int maxRows, int offset)
+        {
+            if (path == null || path.Trim().Length == 0) return Err("path is not specified");
+            path = path.Trim();
+
+            if (!File.Exists(path)) return Err("file does not exist: " + path);
+
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            string tool = "read_" + (kind == "word" ? "docx" : kind == "excel" ? "xlsx" : "pdf");
+
+            if (ext != expectedExt && !MatchesAlias(kind, ext))
+            {
+                string other = ToolForExtension(ext);
+                if (other != null)
+                {
+                    return Err(tool + " reads " + expectedExt + " files, but this is "
+                        + ext + ". Use " + other + " instead.");
+                }
+                return Err("unsupported file type: " + ext + " (" + tool
+                    + " reads " + expectedExt + " files)");
+            }
+
+            return ReadDocument(path, sheet, maxRows, offset, 0);
+        }
+
+        // .docm を .docx として、.xlsm を .xlsx として扱う。
+        static bool MatchesAlias(string kind, string ext)
+        {
+            if (kind == "word" && ext == ".docm") return true;
+            if (kind == "excel" && ext == ".xlsm") return true;
+            return false;
+        }
+
+        // 拡張子に対応するツール名。無ければ null。
+        static string ToolForExtension(string ext)
+        {
+            switch (ext)
+            {
+                case ".pdf": return "read_pdf";
+                case ".docx":
+                case ".docm": return "read_docx";
+                case ".xlsx":
+                case ".xlsm": return "read_xlsx";
+                default: return null;
             }
         }
 

@@ -68,7 +68,10 @@ namespace Tau.Tests
 
         /// <summary>設定ファイルを書く。</summary>
         public void WriteConfig(string apiUrl, string model = "m",
-                                bool allowTools = false, bool emitReasoning = false)
+                                bool allowTools = false, bool emitReasoning = false,
+                                bool memoryTools = false,
+                                int contextWindow = 0, int reserveTokens = 0,
+                                int keepRecentTokens = 0)
         {
             Dictionary<string, object> d = new();
             d["llmApiUrl"] = apiUrl;
@@ -76,7 +79,14 @@ namespace Tau.Tests
             d["model"] = model;
             d["allowTools"] = allowTools;
             d["emitReasoning"] = emitReasoning;
+            d["memoryTools"] = memoryTools;
             d["useSystemProxy"] = false;
+
+            // 0 なら既定のまま。コンパクションを試すときだけ小さくする。
+            if (contextWindow > 0) d["contextWindow"] = contextWindow;
+            if (reserveTokens > 0) d["reserveTokens"] = reserveTokens;
+            if (keepRecentTokens > 0) d["keepRecentTokens"] = keepRecentTokens;
+
             File.WriteAllText(ConfigPath, Json.ToString(d), Encoding.UTF8);
         }
 

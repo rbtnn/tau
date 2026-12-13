@@ -349,9 +349,9 @@ TAU_CONFIG
   "emitReasoning": true,
   "maxToolsPerTurn": 16,
   "toolTimeoutSec": 30,
-  "contextWindow": 64000,
-  "reserveTokens": 12000,
-  "keepRecentTokens": 20000,
+  "contextWindow": 200000,
+  "reserveTokens": 30000,
+  "keepRecentTokens": 40000,
   "proxyUrl": "",
   "proxyUser": "",
   "proxyPass": "",
@@ -390,7 +390,7 @@ TAU_CONFIG
     model              = gpt-4o-mini
     allowTools         = true
     emitReasoning      = true
-    contextWindow      = 64000
+    contextWindow      = 200000
     ...
 
 > tau.exe --config set model gpt-4o
@@ -906,18 +906,37 @@ ANSI エスケープが使える環境（Windows 10 以降のコンソール、U
 
 次のツールが使えます。
 
+**既定でモデルに送るツール**は 4 つだけです。定義は毎回のリクエストに
+載るため、使わないツールを送るとトークンを無駄に消費します。
+
 | ツール名 | 説明 | 引数 |
 |---|---|---|
 | `shell` | コマンドを実行（Windows は `cmd.exe`、Unix 系は `/bin/sh`） | `cmd` |
 | `read_file` | ファイル内容を読み取る | `path` |
-| `read_document` | PDF / Word / Excel の本文を読む | `path`, `sheet`?, `maxRows`?, `offset`?, `limit`? |
 | `write_file` | ファイルへ書き込む | `path`, `content` |
-| `list_dir` | ディレクトリ一覧を返す | `path`, `pattern`? |
-| `curl` | HTTP/HTTPS リクエスト送信（プロキシ設定を反映） | `url`, `method`?, `headers`?, `body`? |
-| `memory_read` | メモリを読む | なし |
-| `memory_write` | メモリを置き換える | `text` |
-| `memory_append` | メモリに追記する | `text` |
-| `memory_clear` | メモリを消す | なし |
+| `read_pdf` | PDF の本文を読む | `path`, `offset`? |
+
+次のツールは**実装を残したまま既定で送りません**。設定で有効にできます。
+
+| ツール名 | 有効にする設定 | 代用 |
+|---|---|---|
+| `read_docx` | `officeTools` | — |
+| `read_xlsx` | `officeTools` | — |
+| `list_dir` | `extraTools` | `shell` で `ls` / `dir` |
+| `curl` | `extraTools` | `shell` で `curl` |
+| `memory_read` | `memoryTools` | メモリはシステムプロンプトに含まれる |
+| `memory_write` | `memoryTools` | — |
+| `memory_append` | `memoryTools` | — |
+| `memory_clear` | `memoryTools` | — |
+
+```
+tau --config set officeTools true    … Word / Excel の読み取りを有効にする
+tau --config set extraTools true     … list_dir と curl を有効にする
+tau --config set memoryTools true    … メモリの読み書きツールを有効にする
+```
+
+無効なツールを呼ぶと、代わりの方法と有効にする設定を案内するエラーが返ります。
+旧名の `read_document` も受け付けます（拡張子で振り分けます）。
 
 ツール実行は `▶ Tool: <name>  <detail>` として 1 行で表示されます。
 再起動して履歴を表示するときも、同じ形式で詳細まで表示します
@@ -926,7 +945,7 @@ ANSI エスケープが使える環境（Windows 10 以降のコンソール、U
 一致する `steps` だけを省くため、旧形式と新形式が混在しても記録は失われません。
 本文や結果全体ではなく、コマンド・パス・URL などの詳細を表示します。
 
-### PDF / Word / Excel の読み取り（`read_document`）
+### PDF / Word / Excel の読み取り（`read_pdf` / `read_docx` / `read_xlsx`）
 
 Office をインストールしていなくても読めます。COM は使いません。
 
@@ -979,6 +998,7 @@ tau --bench --json                 JSON で出力（自動比較用）
 | `T5-find` | サブディレクトリから特定のファイルを探す | 探索の効率 |
 | `T6-fix` | 壊れた JSON を直す | 理解力と修正の正確さ |
 | `T7-direct` | 計算を即答する | **ツールを呼ばずに答えるか** |
+| `T8-compact` | 3 ファイルを読み、合計を答える | 会話が長くなっても内容を失わないか |
 
 出力例です。
 
@@ -990,15 +1010,32 @@ tau --bench --json                 JSON で出力（自動比較用）
   T4-create          1/1      4       3     6081     209     6290
   T5-find            1/1      3       3     4523     155     4678
   T6-fix             1/1      7       7    13910     591    14501
-  T7-direct          1/1      1       0     1420       3     1423
+  T7-direct          1/1      1       0      663      20      683
+  T8-compact         1/1      4       6     3380     329     3709
   ------------------------------------------------------------
-  TOTAL              7/7     23      18    37490    1288    38778
+  TOTAL              8/8     25      20    21470    1441    22911
 
   success rate   : 100.0%
-  llm calls      : 23  (avg 3.3)
-  tool calls     : 18  (avg 2.6)
-  total tokens   : 38778  (avg 5539.7)
+  llm calls      : 25  (avg 3.1)
+  tool calls      : 20  (avg 2.5)
+  total tokens   : 22911  (avg 2863.9)
 ```
+
+ツール定義を減らす前後の比較です（ローカルの DeepSeek で測定）。
+
+| 指標 | 変更前 | 変更後 |
+|---|---|---|
+| 成功率 | 7/7 | 7/7 |
+| LLM 呼び出し | 23 | **18** |
+| ツール呼び出し | 18 | **11** |
+| トークン | 38,778 | **16,084**（-59%） |
+
+`T8-compact` を追加したあとの 8 タスク合計は 22,911 トークンです
+（`T1`〜`T7` だけで約 19,300）。
+
+既定で送るツールを 10 個から 4 個に絞り、説明を短くした効果です。
+`read_document` を形式ごとのツールに分けたうえで、使う人の少ない
+`read_docx` / `read_xlsx` は既定では送っていません。
 
 ### 音声の文字起こし（`--audio2text`）
 
@@ -1124,8 +1161,8 @@ PDF は次の形式に対応しています。
 エージェントは `offset` を進めて続きを読みます。
 
 ```
-  ▶ Tool: read_document  big.xlsx
-  ▶ Tool: read_document  big.xlsx  @16000
+  ▶ Tool: read_xlsx  big.xlsx
+  ▶ Tool: read_xlsx  big.xlsx  @16000
 ```
 
 ツール反復が上限に達してコンパクションが走っても、読み取り位置は
@@ -1133,8 +1170,8 @@ PDF は次の形式に対応しています。
 Excel は `maxRows` で行単位に、`sheet` でシート単位に読むこともできます。
 
 ```
-  ▶ Tool: read_document  report.pdf
-  ▶ Tool: read_document  sales.xlsx  [売上]
+  ▶ Tool: read_pdf  report.pdf
+  ▶ Tool: read_xlsx  sales.xlsx  [売上]
 ```
 
 ---
@@ -1334,9 +1371,46 @@ TLS などの内部エラーは**内部例外のメッセージ**も併記しま
 
 ### コンテキストの自動整理
 
-会話が `contextWindow - reserveTokens` を超えると、古い部分を LLM で要約し、
-`summary` と `contextStart` を更新します（`agentweb` と同じ方式）。
-要約はセッションに保存されるため、再開しても引き継がれます。
+会話が大きくなると、古い部分を LLM で要約し、`summary` と `contextStart` を
+更新します（`agentweb` と同じ方式）。要約はセッションに保存されるため、
+再開しても引き継がれます。
+
+#### いつ整理するか
+
+| 設定 | 既定 | 意味 |
+|---|---|---|
+| `contextWindow` | 200000 | モデルのコンテキスト上限 |
+| `reserveTokens` | 30000 | 応答用に空けておく量 |
+| `keepRecentTokens` | 40000 | 整理後に残す直近の量 |
+
+閾値は `contextWindow - reserveTokens`（既定 170000）です。
+整理は**閾値の 90%** に達した時点で始まります（既定 153000）。
+
+上限ぎりぎりまで待つと、整理そのもの（要約リクエスト）が大きなプロンプトを
+送ることになり、かえってトークンを使います。また、次のツール結果で溢れる
+危険もあります。少し手前で始めることで、どちらも避けます。
+
+判定には API が返す `prompt_tokens`（実際に送ったトークン数）を使います。
+一度も呼んでいないときだけ、文字数からの概算で代用します。
+
+整理したあとは `keepRecentTokens` だけを残しますが、**閾値の半分**を上限に
+します。残す量が閾値に近いと、整理した直後にまた整理が走って要約を
+繰り返してしまうためです。
+
+#### 止まらないための備え
+
+チューニングより優先するのは「落ちない・止まらない」ことです。
+
+| 状況 | 動作 |
+|---|---|
+| 要約リクエストが失敗 | `contextStart` を進めない（会話を捨てない）。次の機会に再試行 |
+| ツール反復が上限に達した | 要約して続行。それでも終わらなければ説明を返して対話に戻る |
+| API がコンテキスト超過（HTTP 400）を返した | 整理して同じターンをやり直す |
+| 整理しても減らせない | 古い半分を捨てて続行（内容は失われるが止まらない） |
+| 1 ターン内で何度も溢れる | 整理は 1 ターンに 1 回まで（要約の連発を防ぐ） |
+
+以前は上限に達すると例外で打ち切っていましたが、現在は必ず説明を返して
+対話に戻ります。
 
 ### ツール反復の上限に達したとき
 
@@ -1356,7 +1430,12 @@ TLS などの内部エラーは**内部例外のメッセージ**も併記しま
 ```
 
 - 要約は最大 2 回まで（`MAX_COMPACT_ROUNDS`）
-- それでも終わらない場合は、従来どおりエラーにします（無限ループ防止）
+- それでも終わらない場合は、**止まらずに**説明を返して対話に戻ります
+
+```
+⚠ Stopped after 30 tool iterations without a final answer.
+  The work done so far is in the session; send a follow-up to continue.
+```
 - 要約対象が空にならないよう、適切な切断点が無い場合は
   直近 4 件を残してそれ以前をまとめます
 
@@ -1418,7 +1497,7 @@ Python は不要です。
 | `tests/OutputIntegrationTests.cs` | 改行・進行状況・データ移行・デバッグ出力 |
 | `tests/MultiLineInputTests.cs` | パイプ入力の複数行・コマンドでの区切り |
 | `tests/ExecuteOptionTests.cs` | `-e` の実行・セッション非保存・出力の整形 |
-| `tests/CompactionTests.cs` | ツール反復上限でのコンパクションと続行 |
+| `tests/CompactionTests.cs` | コンパクションの発動条件・要約失敗時の保護・上限での続行 |
 | `tests/MemoryTests.cs` | メモリの保存・容量制限・システムプロンプトへの埋め込み |
 | `tests/HistoryDisplayTests.cs` | 再起動後のツール詳細・旧形式との混在・重複防止・不完全な履歴 |
 

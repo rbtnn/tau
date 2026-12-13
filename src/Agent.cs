@@ -201,6 +201,7 @@ namespace Tau
             return sb.ToString();
         }
 
+        // 要約する。失敗したら null を返す(呼び出し側は前に進めない)。
         static string Summarize(Config cfg, string prevSummary, List<object> span)
         {
             try
@@ -221,13 +222,22 @@ namespace Tau
 
                 LlmResp resp = LlmClient.CallOnce(cfg, body, false);   // 要約用はツール不要
                 if (resp.Content != null && resp.Content.Trim().Length > 0) return resp.Content.Trim();
-                return prevSummary;
+                return null;
             }
-            catch
+            catch (Exception ex)
             {
-                return prevSummary;
+                // 要約できなかった。呼び出し側は ContextStart を進めない。
+                if (LlmClient.DebugOn) ConsoleUi.Dim("  summarise failed: " + ex.Message + "\n");
+                return null;
             }
         }
+
+        // コンパクションを始める割合。
+        //
+        // 上限ぎりぎりまで待つと、整理そのもの(要約リクエスト)が大きな
+        // プロンプトを送ることになり、かえってトークンを使う。また、
+        // 次のツール結果で溢れる危険もある。少し手前で始める。
+        const double COMPACT_AT = 0.90;
 
         // トークン超過を検知したら、最近分だけ残し古い分を要約して置換する
         void MaybeCompact(Config cfg, SessionCtx ctx)
@@ -236,29 +246,73 @@ namespace Tau
             long threshold = cfg.ContextWindow - cfg.ReserveTokens;
             if (threshold <= 0) return;
 
-            long active = TokensOf(Msg("system", ComposeSystem(cfg.SystemPrompt, ctx.Summary)));
-            for (int i = ctx.ContextStart; i < ctx.Messages.Count; i++) active += TokensOf(ctx.Messages[i]);
+            // 判定に使う量。
+            //
+            // API が返した prompt_tokens が一番正確なので、それを優先する。
+            // まだ一度も呼んでいない(LastPromptTokens == 0)ときだけ、
+            // 文字数からの概算を使う。
+            long active;
+            if (ctx.LastPromptTokens > 0)
+                active = ctx.LastPromptTokens;
+            else
+            {
+                active = TokensOf(Msg("system", ComposeSystem(cfg.SystemPrompt, ctx.Summary)));
+                for (int i = ctx.ContextStart; i < ctx.Messages.Count; i++)
+                    active += TokensOf(ctx.Messages[i]);
+            }
 
-            if (active <= threshold && ctx.LastTotalTokens <= threshold) return;
+            // 閾値の COMPACT_AT に達したら始める。
+            long trigger = (long)(threshold * COMPACT_AT);
+            if (active <= trigger) return;
+
+            // 残す量が閾値に近すぎると、整理した直後にまた発動して
+            // 要約を繰り返す。閾値の半分を上限にする。
+            long keep = cfg.KeepRecentTokens;
+            long keepMax = threshold / 2;
+            if (keep > keepMax) keep = keepMax;
+            if (keep < 0) keep = 0;
 
             long kept = 0;
             int cut = ctx.Messages.Count;
             for (int i = ctx.Messages.Count - 1; i >= 0; i--)
             {
                 long t = TokensOf(ctx.Messages[i]);
-                if (kept + t > cfg.KeepRecentTokens) { cut = i; break; }
+                if (kept + t > keep) { cut = i; break; }
                 kept += t;
                 cut = i;
             }
             while (cut < ctx.Messages.Count && !IsValidCutStart(ctx.Messages[cut])) cut++;
+
+            // ツール呼び出しが続くと適切な切断点が末尾まで進んでしまい、
+            // 何も要約できない。その場合は直近の数件だけを残す方針に切り替える。
+            if (cut >= ctx.Messages.Count)
+            {
+                const int keepTail = 4;
+                cut = ctx.Messages.Count - keepTail;
+                if (cut <= ctx.ContextStart) cut = ctx.ContextStart + 1;
+            }
+
             if (cut <= ctx.ContextStart) return;
             if (cut >= ctx.Messages.Count) return;
 
             List<object> span = ctx.Messages.GetRange(ctx.ContextStart, cut - ctx.ContextStart);
             ConsoleUi.Info("Compacting context (summarising)...");
-            ctx.Summary = Summarize(cfg, ctx.Summary, span);
+            string summary = Summarize(cfg, ctx.Summary, span);
+
+            // 要約できなかったら前に進めない。
+            // ContextStart を進めてしまうと、要約されないまま古い会話が
+            // 消えてしまう。ここは諦めて、次の機会に再試行する。
+            if (summary == null)
+            {
+                ConsoleUi.Danger("  (could not summarise; keeping the context as it is)\n");
+                return;
+            }
+
+            ctx.Summary = summary;
             ctx.ContextStart = cut;
             ctx.LastTotalTokens = 0;
+            ctx.LastPromptTokens = 0;   // 次は概算で判定し直す
+            ctx.Compactions++;
         }
 
         // しきい値に関係なく、必ずコンテキストを整理する。
@@ -268,12 +322,22 @@ namespace Tau
         {
             if (ctx.ContextStart >= ctx.Messages.Count) return;
 
+            // 残す量は閾値の半分まで(整理の繰り返しを避ける)。
+            long threshold = cfg.ContextWindow - cfg.ReserveTokens;
+            long keep = cfg.KeepRecentTokens;
+            if (threshold > 0)
+            {
+                long keepMax = threshold / 2;
+                if (keep > keepMax) keep = keepMax;
+            }
+            if (keep < 0) keep = 0;
+
             long kept = 0;
             int cut = ctx.Messages.Count;
             for (int i = ctx.Messages.Count - 1; i >= 0; i--)
             {
                 long t = TokensOf(ctx.Messages[i]);
-                if (kept + t > cfg.KeepRecentTokens) { cut = i; break; }
+                if (kept + t > keep) { cut = i; break; }
                 kept += t;
                 cut = i;
             }
@@ -299,9 +363,14 @@ namespace Tau
             if (cut >= ctx.Messages.Count) return;
 
             List<object> span = ctx.Messages.GetRange(ctx.ContextStart, cut - ctx.ContextStart);
-            ctx.Summary = Summarize(cfg, ctx.Summary, span);
+            string summary = Summarize(cfg, ctx.Summary, span);
+            if (summary == null) return;   // 要約できなければ何もしない
+
+            ctx.Summary = summary;
             ctx.ContextStart = cut;
             ctx.LastTotalTokens = 0;
+            ctx.LastPromptTokens = 0;
+            ctx.Compactions++;
         }
 
         // 直前に読んだ文書の続きの位置を、コンパクション後の指示に添える。
@@ -354,12 +423,27 @@ namespace Tau
                 // 続きを実行させる。整理は MAX_COMPACT_ROUNDS 回まで。
                 for (int compacted = 0; compacted <= MAX_COMPACT_ROUNDS; compacted++)
                 {
+                    // このラウンドで既に整理したか(要約の連発を防ぐ)。
+                    bool compactedThisTurn = false;
+
                     for (int turn = 0; turn < MAX_TURNS; turn++)
                     {
                         if (cancelled != null && cancelled())
                         {
                             ctx.Messages.Add(Msg("assistant", "⚠ Cancelled.", turnSteps, ThinkOf(turnThink)));
                             return "⚠ Cancelled.";
+                        }
+
+                        // ツール反復の途中でも、コンテキストが大きくなったら
+                        // 整理する。ターンの最初だけだと、1 ターンの中で
+                        // 溢れて API が 400 を返してしまう。
+                        // ただし整理は 1 ターンに 1 回までにして、
+                        // 要約リクエストの連発を避ける。
+                        if (turn > 0 && !compactedThisTurn)
+                        {
+                            long before = ctx.ContextStart;
+                            MaybeCompact(cfg, ctx);
+                            if (ctx.ContextStart != before) compactedThisTurn = true;
                         }
 
                         List<object> eff = BuildEffectiveMessages(cfg, ctx);
@@ -375,7 +459,56 @@ namespace Tau
                             ctx.Messages.Add(Msg("assistant", "⚠ Cancelled.", turnSteps, ThinkOf(turnThink)));
                             return "⚠ Cancelled.";
                         }
+                        catch (System.Net.Http.HttpRequestException hex)
+                            when (hex.StatusCode == System.Net.HttpStatusCode.BadRequest
+                                  && LooksLikeContextOverflow(hex.Message))
+                        {
+                            // コンテキスト超過。整理して同じターンをやり直す。
+                            // ここで例外を投げるとアプリが止まってしまう。
+                            ConsoleUi.Danger("\nThe context is too large for the model."
+                                + " Compacting and retrying...\n");
+
+                            long before = ctx.ContextStart;
+                            ForceCompact(cfg, ctx);
+
+                            // 要約で減らせなかった場合の最終手段。
+                            // 要約は残すが、古いメッセージは捨てる。
+                            // 会話の内容は失われるが、止まるよりはまし。
+                            if (ctx.ContextStart == before)
+                            {
+                                int drop = ctx.Messages.Count / 2;
+                                while (drop < ctx.Messages.Count
+                                       && !IsValidCutStart(ctx.Messages[drop])) drop++;
+
+                                if (drop < ctx.Messages.Count)
+                                {
+                                    ConsoleUi.Danger("  (could not summarise;"
+                                        + " dropping the older half of the conversation)\n");
+                                    ctx.ContextStart = drop;
+                                    ctx.LastTotalTokens = 0;
+                                    ctx.LastPromptTokens = 0;
+                                    ctx.Compactions++;
+                                }
+                                else
+                                {
+                                    // それでも減らせない。諦めて説明を返す。
+                                    string msg = "⚠ The conversation is too long for the model"
+                                        + " and could not be compacted."
+                                        + " Start a new session (/new) and ask again.";
+                                    ctx.Messages.Add(Msg("assistant", msg, turnSteps, ThinkOf(turnThink)));
+                                    return msg;
+                                }
+                            }
+
+                            // 続きを求める。同じ turn をやり直すため、ここでは
+                            // turn を消費しない(内側のループは continue で回る)。
+                            ctx.Messages.Add(Msg("user",
+                                "Continue from where you left off, using the summary above."));
+                            if (save != null) save(ctx);
+                            continue;
+                        }
                         if (resp.TotalTokens > 0) ctx.LastTotalTokens = resp.TotalTokens;
+                        if (resp.PromptTokens > 0) ctx.LastPromptTokens = resp.PromptTokens;
 
                         // 計測
                         LlmCalls++;
@@ -456,12 +589,39 @@ namespace Tau
                     if (save != null) save(ctx);
                 }
 
-                throw new Exception("The LLM did not produce a final answer (too many tool iterations)");
+                // 上限まで実行しても最終回答が出なかった。
+                // ここで例外を投げるとアプリが止まってしまうので、
+                // それまでの内容を報告して正常に戻す。
+                string note = "⚠ Stopped after " + (MAX_TURNS * (MAX_COMPACT_ROUNDS + 1))
+                    + " tool iterations without a final answer."
+                    + " The work done so far is in the session;"
+                    + " send a follow-up to continue.";
+
+                ctx.Messages.Add(Msg("assistant", note, turnSteps, ThinkOf(turnThink)));
+                // 表示は Turn 側で行うので、ここでは出さない(二重表示を避ける)。
+                return note;
             }
             finally
             {
                 if (save != null) save(ctx);
             }
+        }
+
+        // 400 のエラー文がコンテキスト超過を意味するか。
+        // サービスごとに言い回しが違うので、よくある表現を見る。
+        static bool LooksLikeContextOverflow(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return false;
+            string m = message.ToLowerInvariant();
+
+            return m.Contains("context_length_exceeded")
+                || m.Contains("context length")
+                || m.Contains("maximum context")
+                || m.Contains("too many tokens")
+                || m.Contains("token limit")
+                || m.Contains("reduce the length")
+                || m.Contains("prompt is too long")
+                || m.Contains("input is too long");
         }
 
         static string Escape(string s)

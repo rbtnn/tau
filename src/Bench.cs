@@ -194,6 +194,26 @@ namespace Tau
                 MaxToolCalls = 0,      // ツールを呼んだら失敗
             });
 
+            // T8: 長い会話でも、コンパクションして最後まで答えるか。
+            // ファイルを何度も読み、途中でコンテキストが大きくなる。
+            // 整理が走っても、最後に正しい内容を答えることを見る。
+            list.Add(new Task
+            {
+                Id = "T8-compact",
+                Prompt = "Read a.txt, b.txt and c.txt one by one, then report"
+                    + " the three numbers they contain and their total."
+                    + " Also read each file twice so the conversation gets long.",
+                Expect = "reads all three files and reports 11, 22 and 33 (total 66)",
+                Setup = dir =>
+                {
+                    File.WriteAllText(Path.Combine(dir, "a.txt"), "11\n");
+                    File.WriteAllText(Path.Combine(dir, "b.txt"), "22\n");
+                    File.WriteAllText(Path.Combine(dir, "c.txt"), "33\n");
+                },
+                Check = dir => true,   // 回答で判定
+                MaxToolCalls = 20,
+            });
+
             return list;
         }
 
@@ -369,6 +389,15 @@ namespace Tau
                     if (a.Contains("ALPHA-42")) return null;
                     return "answer does not contain ALPHA-42 (got: " + Short(a) + ")";
 
+                case "T8-compact":
+                    // 3 つの数と合計が答えに含まれること。
+                    // コンパクションで内容を失っていれば、どれかが抜ける。
+                    if (!a.Contains("11") || !a.Contains("22") || !a.Contains("33"))
+                        return "answer does not contain 11, 22 and 33 (got: " + Short(a) + ")";
+                    if (!a.Contains("66"))
+                        return "answer does not contain the total 66 (got: " + Short(a) + ")";
+                    return null;
+
                 case "T2-sum":
                     // 数字だけを返すはず。60 が含まれていれば良い。
                     if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b60\b")) return null;
@@ -408,6 +437,10 @@ namespace Tau
             ConsoleUi.Dim("  model  : " + cfg.Model + "\n");
             ConsoleUi.Dim("  url    : " + cfg.ApiBaseUrl + "\n");
             ConsoleUi.Dim("  repeat : " + repeat + "\n");
+            ConsoleUi.Dim("  context: window=" + cfg.ContextWindow
+                + " reserve=" + cfg.ReserveTokens
+                + " keep=" + cfg.KeepRecentTokens
+                + " (compact at " + (long)((cfg.ContextWindow - cfg.ReserveTokens) * 0.90) + ")\n");
             Console.WriteLine();
 
             // タスクごとに集計

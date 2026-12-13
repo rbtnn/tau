@@ -46,6 +46,23 @@ namespace Tau
         public string AudioModel;          // whisper-1 など
 
         public bool AllowTools;            // ツール実行を許可するか
+
+        // メモリをツールとして使えるようにするか。
+        // 既定は false。メモリの内容はシステムプロンプトに含まれるので、
+        // 読み書きのツールを送らなくても参照はできる。4 つのツール定義は
+        // 毎回のリクエストに載るため、既定では送らない。
+        // 実装(Memory と ToolExecutor の分岐)は残してある。
+        public bool MemoryTools;
+
+        // list_dir と curl をツールとして使えるようにするか。
+        // どちらも shell で代用できる(list_dir は ls/dir、curl は curl コマンド)。
+        // 定義が毎回のリクエストに載るため、既定では送らない。
+        public bool ExtraTools;
+
+        // read_docx と read_xlsx をツールとして使えるようにするか。
+        // 既定は false。PDF の read_pdf だけを既定で送る。
+        // 実装は残してあり、有効にすれば従来どおり使える。
+        public bool OfficeTools;
         public bool EmitReasoning;         // 思考(reasoning)を表示するか
         public int MaxToolsPerTurn;        // 1 ターンで実行するツールの上限
         public int ToolTimeoutSec;         // ツールのタイムアウト(秒)
@@ -88,11 +105,21 @@ namespace Tau
             AudioModel = Env("TAU_AUDIO_MODEL", "whisper-1");
             EmitReasoning = Env("LLM_EMIT_REASONING", "1") == "1";
             AllowTools = Env("ALLOW_TOOLS", "1") == "1";
+            MemoryTools = Env("TAU_MEMORY_TOOLS", "0") == "1";
+            ExtraTools = Env("TAU_EXTRA_TOOLS", "0") == "1";
+            OfficeTools = Env("TAU_OFFICE_TOOLS", "0") == "1";
             MaxToolsPerTurn = SafeInt(Env("MAX_TOOLS_PER_TURN", "16"), 16);
             ToolTimeoutSec = SafeInt(Env("TOOL_TIMEOUT_SEC", "30"), 30);
-            ContextWindow = SafeInt(Env("LLM_CONTEXT_WINDOW", "64000"), 64000);
-            ReserveTokens = SafeInt(Env("LLM_RESERVE_TOKENS", "12000"), 12000);
-            KeepRecentTokens = SafeInt(Env("LLM_KEEP_RECENT_TOKENS", "20000"), 20000);
+            // コンテキストの既定値。
+            //
+            // 以前は 64000 / 12000 / 20000 で、閾値が 52000 だった。
+            // 最近のモデルは 100 万トークン級が多く、早すぎる整理は
+            // 要約リクエストでトークンを無駄に使う。既定を広げる。
+            //   閾値 = 200000 - 30000 = 170000。その 90% で整理を始める。
+            // 小さいモデルを使う場合は contextWindow を下げる。
+            ContextWindow = SafeInt(Env("LLM_CONTEXT_WINDOW", "200000"), 200000);
+            ReserveTokens = SafeInt(Env("LLM_RESERVE_TOKENS", "30000"), 30000);
+            KeepRecentTokens = SafeInt(Env("LLM_KEEP_RECENT_TOKENS", "40000"), 40000);
             MemoryMaxChars = SafeInt(Env("TAU_MEMORY_MAX_CHARS", "8000"), 8000);
 
 
@@ -259,6 +286,9 @@ namespace Tau
             if (Has(m, "audioModel")) AudioModel = Json.AsString(Get(m, "audioModel"));
             if (Has(m, "model")) Model = Json.AsString(Get(m, "model"));
             if (Has(m, "allowTools")) AllowTools = AsBool(Get(m, "allowTools"));
+            if (Has(m, "memoryTools")) MemoryTools = AsBool(Get(m, "memoryTools"));
+            if (Has(m, "extraTools")) ExtraTools = AsBool(Get(m, "extraTools"));
+            if (Has(m, "officeTools")) OfficeTools = AsBool(Get(m, "officeTools"));
             if (Has(m, "emitReasoning")) EmitReasoning = AsBool(Get(m, "emitReasoning"));
             if (Has(m, "maxToolsPerTurn")) MaxToolsPerTurn = Json.AsInt(Get(m, "maxToolsPerTurn"));
             if (Has(m, "toolTimeoutSec")) ToolTimeoutSec = Json.AsInt(Get(m, "toolTimeoutSec"));
@@ -285,6 +315,9 @@ namespace Tau
             m["audioModel"] = AudioModel;
             m["model"] = Model;
             m["allowTools"] = AllowTools;
+            m["memoryTools"] = MemoryTools;
+            m["extraTools"] = ExtraTools;
+            m["officeTools"] = OfficeTools;
             m["emitReasoning"] = EmitReasoning;
             m["maxToolsPerTurn"] = MaxToolsPerTurn;
             m["toolTimeoutSec"] = ToolTimeoutSec;

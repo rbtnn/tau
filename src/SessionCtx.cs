@@ -25,6 +25,8 @@ namespace Tau
         public string Summary = "";
         public int ContextStart = 0;
         public int LastTotalTokens = 0;   // 直前の API 応答 usage.total_tokens
+        public int LastPromptTokens = 0;  // 直前の API 応答 usage.prompt_tokens
+        public int Compactions;           // このセッションで整理した回数
         public List<object> Messages = new();
     }
 
