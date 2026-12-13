@@ -170,7 +170,7 @@ namespace Tau
                 // list_dir と curl は既定では使えない(設定 extraTools)。
                 // shell で代用できるので、モデルには送っていない。
                 case "list_dir":
-                    if (!ExtraEnabled(cfg)) return ExtraDisabled("list_dir", "ls or dir");
+                    if (!ListDirEnabled(cfg)) return ExtraDisabled("list_dir", "ls or dir");
                     return ListDir(Json.AsString(Get(args, "path")), Json.AsString(Get(args, "pattern")));
                 case "curl":
                     if (!CurlEnabled(cfg)) return ExtraDisabled("curl", "the curl command");
@@ -245,6 +245,12 @@ namespace Tau
         static bool CurlEnabled(Config cfg)
         {
             return cfg != null && (cfg.ExtraTools || cfg.CurlTool);
+        }
+
+        // list_dir は extraTools か listDirTool のどちらでも有効になる。
+        static bool ListDirEnabled(Config cfg)
+        {
+            return cfg != null && (cfg.ExtraTools || cfg.ListDirTool);
         }
 
         static string ExtraDisabled(string name, string alternative)
@@ -396,7 +402,8 @@ namespace Tau
             // 既定では送らない。設定 extraTools で有効にできる。
             bool extra = cfg != null && cfg.ExtraTools;
 
-            if (extra)
+            // list_dir は単独でも有効にできる(設定 listDirTool)。
+            if (ListDirEnabled(cfg))
             {
                 tools.Add(Func("list_dir",
                     "List the files and subdirectories in a directory.",
@@ -406,7 +413,6 @@ namespace Tau
                         new string[] { "pattern", "string",
                             "Glob pattern to filter files (e.g. *.txt). Defaults to *" }
                     }));
-
             }
 
             // curl は単独でも有効にできる(設定 curlTool)。

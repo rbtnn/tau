@@ -479,6 +479,36 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void ListDirToolEnablesOnlyListDir()
+        {
+            var cfg = new Config("") { ListDirTool = true };
+            List<object> defs = ToolExecutor.Definitions(cfg);
+            var names = new List<string>();
+            foreach (object o in defs)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                Dictionary<string, object> fn = d != null && d.ContainsKey("function")
+                    ? d["function"] as Dictionary<string, object> : null;
+                if (fn != null) names.Add(Json.AsString(fn["name"]));
+            }
+
+            Assert.Contains("list_dir", names);
+            // curl は有効にならない
+            Assert.DoesNotContain("curl", names);
+        }
+
+        [Fact]
+        public void ListDirIsRejectedWhenDisabled()
+        {
+            var cfg = new Config("");
+            string result = ToolExecutor.Execute("list_dir",
+                Json.ToString(new Dictionary<string, object> { ["path"] = "." }), cfg);
+
+            Dictionary<string, object> d = Assert.IsType<Dictionary<string, object>>(Json.Parse(result));
+            Assert.True(d.ContainsKey("error"), result);
+        }
+
+        [Fact]
         public void CurlIsOffByDefault()
         {
             var cfg = new Config("");
