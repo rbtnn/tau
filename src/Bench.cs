@@ -1607,7 +1607,7 @@ namespace Tau
             // --compare: 設定ファイルごとに同じタスクを実行して比べる。
             if (compare.Count > 0)
             {
-                return RunCompare(compare, tasks, repeat, only);
+                return RunCompare(compare, tasks, repeat, only, json);
             }
 
             List<TaskResult> results = new();
@@ -1654,7 +1654,7 @@ namespace Tau
 
         // 複数の設定で同じタスクを実行し、1 つの表にまとめる。
         static int RunCompare(List<string> configPaths, List<Task> tasks, int repeat,
-                              List<string> only)
+                              List<string> only, bool json)
         {
             List<Config> configs = new();
             List<List<TaskResult>> all = new();
@@ -1674,63 +1674,100 @@ namespace Tau
                 {
                     for (int r = 0; r < repeat; r++)
                     {
-                        ConsoleUi.Dim("  " + c.Model + "  ");
-                        ConsoleUi.Accent(task.Id);
+                        // JSON 出力のときは、進捗を混ぜない(パースできなくなる)。
+                        if (!json)
+                        {
+                            ConsoleUi.Dim("  " + c.Model + "  ");
+                            ConsoleUi.Accent(task.Id);
+                        }
                         TaskResult tr = RunOne(c, task);
                         results.Add(tr);
-                        Console.Write(tr.Success ? "  ok  " : "  NG  ");
-                        ConsoleUi.Dim("tools=" + tr.ToolCalls
-                            + " tokens=" + tr.TotalTokens + "\n");
+                        if (!json)
+                        {
+                            Console.Write(tr.Success ? "  ok  " : "  NG  ");
+                            ConsoleUi.Dim("tools=" + tr.ToolCalls
+                                + " tokens=" + tr.TotalTokens + "\n");
+                        }
                     }
                 }
                 all.Add(results);
             }
 
-            Console.WriteLine();
-            ConsoleUi.Bold("comparison\n");
-
-            // モデル名の列幅をそろえる。
-            int nameWidth = 6;
-            foreach (Config c in configs)
-                if (c.Model.Length > nameWidth) nameWidth = c.Model.Length;
-
-            Console.WriteLine("  " + "task".PadRight(16)
-                + string.Concat(configs.ConvertAll(c =>
-                    "  " + Shorten(c.Model, nameWidth).PadRight(nameWidth + 6))));
-
-            // タスクごとの成功率とツール回数
-            List<string> ids = new();
-            foreach (Task t in tasks) if (!ids.Contains(t.Id)) ids.Add(t.Id);
-
-            foreach (string id in ids)
+            if (json)
             {
-                StringBuilder line = new StringBuilder();
-                line.Append("  ").Append(id.PadRight(16));
+                StringBuilder jb = new StringBuilder();
+                jb.Append("{\"models\":[");
                 for (int ci = 0; ci < configs.Count; ci++)
                 {
-                    List<TaskResult> rs = all[ci].FindAll(x => x.Id == id);
+                    if (ci > 0) jb.Append(',');
+                    List<TaskResult> rs = all[ci];
                     int ok = rs.FindAll(x => x.Success).Count;
-                    int tools = 0;
-                    foreach (TaskResult x in rs) tools += x.ToolCalls;
-                    string cell = (ok + "/" + rs.Count) + " " + tools + "t";
-                    line.Append("  ").Append(cell.PadRight(nameWidth + 6));
-                }
-                Console.WriteLine(line.ToString());
-            }
+                    int eff = rs.FindAll(x => x.Efficient).Count;
+                    int effPossible = rs.FindAll(x => x.IdealToolCalls > 0).Count;
+                    long tools = 0, tokens = 0;
+                    foreach (TaskResult x in rs) { tools += x.ToolCalls; tokens += x.TotalTokens; }
 
-            // 合計
-            Console.WriteLine();
-            Console.WriteLine("  " + "TOTAL".PadRight(16));
-            for (int ci = 0; ci < configs.Count; ci++)
+                    jb.Append("{\"model\":").Append(DocumentJson.JsonString(configs[ci].Model));
+                    jb.Append(",\"ok\":").Append(ok);
+                    jb.Append(",\"tasks\":").Append(rs.Count);
+                    jb.Append(",\"efficient\":").Append(eff);
+                    jb.Append(",\"efficientPossible\":").Append(effPossible);
+                    jb.Append(",\"toolCalls\":").Append(tools);
+                    jb.Append(",\"totalTokens\":").Append(tokens);
+                    jb.Append('}');
+                }
+                jb.Append("]}");
+                Console.WriteLine(jb.ToString());
+            }
+            else
             {
-                List<TaskResult> rs = all[ci];
-                int ok = rs.FindAll(x => x.Success).Count;
-                long tools = 0, tokens = 0;
-                foreach (TaskResult x in rs) { tools += x.ToolCalls; tokens += x.TotalTokens; }
-                Console.WriteLine("    " + Shorten(configs[ci].Model, nameWidth).PadRight(nameWidth)
-                    + "  ok " + ok + "/" + rs.Count
-                    + "  tools " + tools
-                    + "  tokens " + tokens);
+                Console.WriteLine();
+                ConsoleUi.Bold("comparison\n");
+
+                // モデル名の列幅をそろえる。
+                int nameWidth = 6;
+                foreach (Config c in configs)
+                    if (c.Model.Length > nameWidth) nameWidth = c.Model.Length;
+
+                Console.WriteLine("  " + "task".PadRight(16)
+                    + string.Concat(configs.ConvertAll(c =>
+                        "  " + Shorten(c.Model, nameWidth).PadRight(nameWidth + 6))));
+
+                // タスクごとの成功率とツール回数
+                List<string> ids = new();
+                foreach (Task t in tasks) if (!ids.Contains(t.Id)) ids.Add(t.Id);
+
+                foreach (string id in ids)
+                {
+                    StringBuilder line = new StringBuilder();
+                    line.Append("  ").Append(id.PadRight(16));
+                    for (int ci = 0; ci < configs.Count; ci++)
+                    {
+                        List<TaskResult> rs = all[ci].FindAll(x => x.Id == id);
+                        int ok = rs.FindAll(x => x.Success).Count;
+                        int tools = 0;
+                        foreach (TaskResult x in rs) tools += x.ToolCalls;
+                        string cell = (ok + "/" + rs.Count) + " " + tools + "t";
+                        line.Append("  ").Append(cell.PadRight(nameWidth + 6));
+                    }
+                    Console.WriteLine(line.ToString());
+                }
+
+                // 合計
+                Console.WriteLine();
+                Console.WriteLine("  " + "TOTAL".PadRight(16));
+                for (int ci = 0; ci < configs.Count; ci++)
+                {
+                    List<TaskResult> rs = all[ci];
+                    int ok = rs.FindAll(x => x.Success).Count;
+                    long tools = 0, tokens = 0;
+                    foreach (TaskResult x in rs) { tools += x.ToolCalls; tokens += x.TotalTokens; }
+                    Console.WriteLine("    " + Shorten(configs[ci].Model, nameWidth).PadRight(nameWidth)
+                        + "  ok " + ok + "/" + rs.Count
+                        + "  tools " + tools
+                        + "  tokens " + tokens);
+                }
+
             }
 
             int failed = 0;

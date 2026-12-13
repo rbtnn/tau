@@ -1175,6 +1175,22 @@ tau --bench --baseline before.json    前回の --json 出力と比べる
   total tokens   : 118130  (avg 3474.4)
 ```
 
+### モデルの比較
+
+`--compare` に設定ファイルを並べると、同じタスクをそれぞれで実行して
+1 つの表にします。`--json` を付けると機械可読な形で出ます。
+
+```
+tau --bench --compare a.json b.json
+tau --bench --json --compare a.json b.json
+```
+
+```json
+{"models":[{"model":"gpt-6.2-sol","ok":29,"tasks":30,"efficient":29,
+            "efficientPossible":29,"toolCalls":37,"totalTokens":41799},
+           {"model":"DeepSeek-V4.1-Flash-1017","ok":30,"tasks":30,...}]}
+```
+
 ### 前回との比較
 
 `--baseline` に前回の `--json` 出力を渡すと、タスクごとの増減が出ます。

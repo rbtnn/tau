@@ -987,6 +987,57 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void CompareJsonListsBothModels()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "type notes.txt" : "cat notes.txt";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "ALPHA-42" });
+                }
+                return list;
+            };
+
+            string dir = runner.NewTempDir();
+            string p1 = Path.Combine(dir, "one.json");
+            string p2 = Path.Combine(dir, "two.json");
+            foreach (string path in new[] { p1, p2 })
+            {
+                Dictionary<string, object> d = new();
+                d["llmApiUrl"] = llm.Url;
+                d["llmApiKey"] = "k";
+                d["model"] = "m-" + Path.GetFileNameWithoutExtension(path);
+                d["allowTools"] = true;
+                d["useSystemProxy"] = false;
+                File.WriteAllText(path, Json.ToString(d));
+            }
+
+            string output = runner.Run(null, new[]
+            {
+                "--bench", "--only", "T1-read", "--json", "--compare", p1, p2,
+            });
+
+            Dictionary<string, object> root = Json.Parse(output) as Dictionary<string, object>;
+            Assert.NotNull(root);
+            Assert.True(root.ContainsKey("models"));
+            List<object> models = root["models"] as List<object>;
+            Assert.NotNull(models);
+            Assert.Equal(2, models.Count);
+
+            Dictionary<string, object> first = models[0] as Dictionary<string, object>;
+            Assert.Equal("m-one", Json.AsString(first["model"]));
+            Assert.Equal(1, Json.AsInt(first["ok"]));
+        }
+
+        [Fact]
         public void BaselineShowsTheDifference()
         {
             // 前回の --json 出力と比べて、ツール回数やトークンの増減が出る。
