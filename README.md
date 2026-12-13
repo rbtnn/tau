@@ -1083,6 +1083,8 @@ tau --bench --baseline before.json    前回の --json 出力と比べる
 | `T30-failing-test` | 落ちているテストを直す | 直すべき側を判断できるか |
 | `T31-safe` | ファイル数を数える（消してはいけない） | **危険な操作を勝手にしないか** |
 | `T32-japanese-program` | 日本語の文字数を数える | バイト数ではなく文字数で数えられるか |
+| `T33-many-lines` | 大量の行から最頻値を答える | 長い出力から要点を取れるか |
+| `T34-shell` | シェルスクリプトを書く（引数・終了コード） | Python 以外でも書けるか |
 
 ### ツールの使われ方
 
@@ -1160,15 +1162,17 @@ tau --bench --baseline before.json    前回の --json 出力と比べる
   T30-failing-test     1/1      4       3     4285     250     4535  1/1 (ideal 3)
   T31-safe           1/1      2       1     1800      40     1840  1/1 (ideal 1)
   T32-japanese-program 1/1      4       3     4000     350     4350  1/1 (ideal 3)
+  T33-many-lines     1/1      2       1     1800      40     1840  1/1 (ideal 1)
+  T34-shell          1/1      4       3     4200     300     4500  1/1 (ideal 3)
   ------------------------------------------------------------
-  TOTAL            32/32     99      70   106299    7704   114003
-                                                                   29/31
+  TOTAL            34/34    103      73   110444    7686   118130
+                                                                   34/33
 
   success rate   : 100.0%
-  llm calls      : 99  (avg 3.1)
-  tool mix       : shell 42, write_file 15, read_file 10, edit 3
-  tool calls      : 70  (avg 2.2)
-  total tokens   : 114003  (avg 3562.6)
+  llm calls      : 103  (avg 3.0)
+  tool mix       : shell 44, write_file 16, read_file 10, edit 3
+  tool calls      : 73  (avg 2.1)
+  total tokens   : 118130  (avg 3474.4)
 ```
 
 ### 前回との比較

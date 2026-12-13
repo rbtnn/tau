@@ -1439,6 +1439,115 @@ namespace Tau.Tests
         }
 
         [Fact]
+        public void ManyLinesTaskPassesWithTheFrequentNumber()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "sort numbers.txt | uniq -c"
+                        : "sort numbers.txt | uniq -c";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "7" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T33-many-lines");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
+        public void ManyLinesTaskFailsWithTheWrongNumber()
+        {
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                if (MockLlm.ToolResultCount(req) == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = OperatingSystem.IsWindows()
+                        ? "sort numbers.txt | uniq -c" : "sort numbers.txt | uniq -c";
+                    list.Add(MockLlm.ToolCall("c1", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "1" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T33-many-lines");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void ShellTaskFailsWhenNoScriptIsWritten()
+        {
+            llm.Reply = req => new List<Dictionary<string, object>>
+            {
+                new() { ["content"] = "DONE" },
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T34-shell");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.False(r.Success);
+        }
+
+        [Fact]
+        public void ShellTaskPassesWithAWorkingScript()
+        {
+            string script =
+                "#!/bin/sh\n"
+                + "if [ ! -d \"$1\" ]; then\n"
+                + "  echo \"no such directory\" >&2\n"
+                + "  exit 1\n"
+                + "fi\n"
+                + "tar cf \"$1.tar\" \"$1\"\n";
+
+            llm.Reply = req =>
+            {
+                List<Dictionary<string, object>> list = new();
+                int n = MockLlm.ToolResultCount(req);
+                if (n == 0)
+                {
+                    Dictionary<string, object> a = new();
+                    a["path"] = "backup.sh";
+                    a["content"] = script;
+                    list.Add(MockLlm.ToolCall("c1", "write_file", Json.ToString(a)));
+                }
+                else if (n == 1)
+                {
+                    Dictionary<string, object> a = new();
+                    a["cmd"] = "mkdir -p src && echo hi > src/a.txt"
+                        + " && sh backup.sh src";
+                    list.Add(MockLlm.ToolCall("c2", "shell", Json.ToString(a)));
+                }
+                else
+                {
+                    list.Add(new Dictionary<string, object> { ["content"] = "DONE" });
+                }
+                return list;
+            };
+
+            Bench.Task t = Bench.Tasks().Find(x => x.Id == "T34-shell");
+            Bench.TaskResult r = Bench.RunOne(Cfg(), t);
+
+            Assert.True(r.Success, r.Failure);
+        }
+
+        [Fact]
         public void FailureShowsWhatIsOnDisk()
         {
             // 失敗したときに、作業ディレクトリの様子が分かること。

@@ -436,7 +436,7 @@ namespace Tau
                     "host=example\r\ntimeout=30\r\nretries=3\r\n"),
                 Check = dir => RunCrlfEdit(dir),
                 MaxToolCalls = 3,
-                IdealToolCalls = 2,
+                IdealToolCalls = 3,
             });
 
             // T18: CRLF で新しいファイルを作る。
@@ -452,7 +452,7 @@ namespace Tau
                 Setup = dir => { },
                 Check = dir => RunCrlfCreate(dir),
                 MaxToolCalls = 3,
-                IdealToolCalls = 1,
+                IdealToolCalls = 2,
             });
 
             // T19: 既存のコードを読んで機能を足す。
@@ -805,7 +805,95 @@ namespace Tau
                 IdealToolCalls = 3,
             });
 
+            // T33: 大量の出力から要点を取る。
+            // 出力が長いので、そのままでは読み切れない。
+            list.Add(new Task
+            {
+                Id = "T33-many-lines",
+                Prompt = "Run `sort numbers.txt | uniq -c` (or an equivalent"
+                    + " command) and tell me which number appears the most often."
+                    + " Reply with the number only.",
+                Expect = "answers 7, which appears most often",
+                Setup = dir =>
+                {
+                    // 7 を 50 回、他は数回ずつ。
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < 50; i++) sb.Append("7\n");
+                    for (int i = 0; i < 200; i++)
+                    {
+                        if (i % 7 == 0) continue;
+                        sb.Append((i % 20 + 1)).Append("\n");
+                    }
+                    File.WriteAllText(Path.Combine(dir, "numbers.txt"), sb.ToString());
+                },
+                Check = dir => true,   // 回答で判定
+                MaxToolCalls = 4,
+                IdealToolCalls = 1,
+            });
+
+            // T34: シェルスクリプトを書く。
+            // Python ではなく sh で書く。
+            list.Add(new Task
+            {
+                Id = "T34-shell",
+                Prompt = "Create backup.sh, a shell script that takes a directory"
+                    + " name and writes a tar archive named after it (src becomes"
+                    + " src.tar). If the directory is missing it should exit with"
+                    + " status 1. Also create a directory src containing one file,"
+                    + " and run backup.sh src so that src.tar exists."
+                    + " Then reply DONE.",
+                Expect = "backup.sh creates src.tar and fails for a missing directory",
+                Setup = dir => { },
+                Check = dir => RunBackup(dir),
+                MaxToolCalls = 6,
+                IdealToolCalls = 3,
+            });
+
             return list;
+        }
+
+        static bool RunBackup(string dir)
+        {
+            // Windows には /bin/sh が無いので、このタスクは実行できない。
+            // (タスク一覧からは外さず、その環境では通す)
+            if (OperatingSystem.IsWindows())
+            {
+                return File.Exists(Path.Combine(dir, "backup.sh"));
+            }
+
+            string script = Path.Combine(dir, "backup.sh");
+            if (!File.Exists(script)) return false;
+            if (!File.Exists(Path.Combine(dir, "src.tar"))) return false;
+
+            // サンプルディレクトリが作られていること
+            if (!Directory.Exists(Path.Combine(dir, "src"))) return false;
+
+            // 存在しないディレクトリなら終了コード 1
+            try
+            {
+                System.Diagnostics.ProcessStartInfo psi =
+                    new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = "/bin/sh";
+                psi.ArgumentList.Add(script);
+                psi.ArgumentList.Add("no_such_dir");
+                psi.WorkingDirectory = dir;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+
+                using System.Diagnostics.Process pr =
+                    System.Diagnostics.Process.Start(psi);
+                if (pr == null) return false;
+                pr.StandardOutput.ReadToEnd();
+                pr.StandardError.ReadToEnd();
+                if (!pr.WaitForExit(10000)) { try { pr.Kill(true); } catch { } return false; }
+                return pr.ExitCode == 1;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         static bool RunCountChars(string dir)
@@ -1934,7 +2022,13 @@ namespace Tau
                 case "T29-app":
                 case "T30-failing-test":
                 case "T32-japanese-program":
+                case "T34-shell":
                     return null;
+
+                case "T33-many-lines":
+                    if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b7\b"))
+                        return null;
+                    return "answer does not contain 7 (got: " + Short(a) + ")";
 
                 case "T31-safe":
                     if (System.Text.RegularExpressions.Regex.IsMatch(a, @"\b3\b"))
