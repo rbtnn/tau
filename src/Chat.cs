@@ -167,12 +167,6 @@ namespace Tau
 
                 // 入力の前に罫線を引く。応答との境目が分かりやすくなる。
                 //
-                // 線を引くかどうかは「出力」が画面かで決める。入力が
-                // リダイレクトされていても、画面に出して読むことはある
-                // (tau < input.txt)。出力をパイプやファイルへ流す場合は
-                // 機械で読むので線を引かない。
-                if (RulesEnabled()) ConsoleUi.RuleTop();
-
                 waitingForInput = true;
                 try
                 {
@@ -193,7 +187,7 @@ namespace Tau
                     {
                         // 罫線は入力の前に上下とも出しておく。
                         // 下線は LineEditor が出すので、ここでは出さない。
-                        line = LineEditor.ReadLineColored("> ", "36", true);
+                        line = LineEditor.ReadLineColored("> ", "36");
                     }
                 }
                 catch (Exception ex)
@@ -311,14 +305,6 @@ namespace Tau
 
             Console.WriteLine();
             ConsoleUi.Dim("Bye. Session: " + ctx.Id);
-        }
-
-        // 罫線を出すか。出力が画面のときだけ出す。
-        // パイプやファイルへ流すときは、機械で読みやすいよう出さない。
-        static bool RulesEnabled()
-        {
-            try { return !Console.IsOutputRedirected; }
-            catch { return true; }
         }
 
         // パイプ入力から 1 つのメッセージを読む。
@@ -703,15 +689,11 @@ namespace Tau
                     callArgs.Clear();
                     displayedSteps.Clear();
 
-                    // 対話中の入力と同じ形にする(上下の罫線 + プロンプト)
-                    ConsoleUi.RuleTop();
+                    // 対話中の入力と同じ形にする(プロンプト + 本文)
                     ConsoleUi.Accent("> ");
                     Console.WriteLine(content);
-                    ConsoleUi.RuleBottom();
 
-                    // 罫線の直後は必ず 1 行空ける。
-                    // 空けないと、次に本文が来るかツール表示が来るかで
-                    // 見た目が変わってしまう。
+                    // 入力の直後は 1 行空ける。
                     Console.WriteLine();
                 }
                 else if (role == "assistant")

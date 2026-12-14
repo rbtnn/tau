@@ -163,12 +163,6 @@ namespace Tau
         // 色付きプロンプトで 1 行読む。
         public static string ReadLineColored(string prompt, string ansiColor)
         {
-            return ReadLineColored(prompt, ansiColor, false);
-        }
-
-        // bottomRule=true なら、プロンプトの下の罫線も入力の前に出しておく。
-        public static string ReadLineColored(string prompt, string ansiColor, bool bottomRule)
-        {
             if (!interactive())
             {
                 ConsoleUi.Accent(prompt);
@@ -185,22 +179,12 @@ namespace Tau
             try
             {
                 bool cancelled;
-                string result = EditLoop(colored, out cancelled, bottomRule);
+                string result = EditLoop(colored, out cancelled);
 
                 // 履歴をたどる位置を戻す(次回は最新から始める)
                 InputHistory.Reset();
 
-                // 罫線を先に出している場合は、カーソルはプロンプト行にあり、
-                // その下に罫線の行がある。確定したら罫線の行を飛ばして
-                // その次へ移る(罫線を上書きしないため)。
-                if (bottomRule && !cancelled)
-                {
-                    Console.Write("\n\n");
-                }
-                else
-                {
-                    Console.Write("\n");
-                }
+                Console.Write("\n");
 
                 if (cancelled) return null;
                 return result;
@@ -564,15 +548,7 @@ namespace Tau
 
         // 1 行を編集して返す。cancelled=true なら Ctrl-G / Ctrl-D。
         // prompt は毎回描き直すので、呼び出し側が表示していなくてよい。
-        //
-        // bottomRule=true なら、プロンプトの下にも罫線を引く。
-        // 罫線は入力の前に出しておき、カーソルだけプロンプト行へ戻す。
         static string EditLoop(string prompt, out bool cancelled)
-        {
-            return EditLoop(prompt, out cancelled, false);
-        }
-
-        static string EditLoop(string prompt, out bool cancelled, bool bottomRule)
         {
             cancelled = false;
             StringBuilder buf = new StringBuilder();
@@ -585,20 +561,6 @@ namespace Tau
             // これをしないと、キーを押すまでプロンプトが出ない。
             Redraw(prompt, "", 0);
 
-            // プロンプト行の下に罫線を出しておく。
-            // 出すのは 1 度だけ。Redraw は ESC[2K で「今の行」だけを
-            // 消すので、罫線は残る。書いたあとカーソルをプロンプト行へ戻す。
-            if (bottomRule)
-            {
-                // 罫線の行へ移り、罫線を書く(改行しない)。
-                Console.Write("\n");
-                ConsoleUi.RuleBottomNoNewline();
-                // 罫線の行からプロンプト行へ戻る(1 行上)。
-                // ここで改行していると 2 行戻る必要があり、罫線が
-                // ずれてプロンプトが二重に見える。
-                Console.Write("\u001b[1A");
-                Redraw(prompt, "", 0);
-            }
 
             while (true)
             {

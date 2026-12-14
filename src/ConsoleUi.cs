@@ -142,57 +142,6 @@ namespace Tau
         // 幅は端末の桁数に合わせる(取得できなければ 60)。
 
         // 罫線の文字数。端末の桁数を「─」の表示幅で割って求める。
-        //
-        // 「─」は端末によって 1 桁にも 2 桁にもなる(Ambiguous)。
-        // 文字数で端末幅ぶん書くと、2 桁の端末では折り返してしまう。
-        static int LineWidth()
-        {
-            int width = 60;
-            try
-            {
-                int w = Console.WindowWidth;
-                if (w > 0 && w <= 10000) width = Math.Max(10, w - 1);
-            }
-            catch { }
-
-            // 「─」が何桁で描かれるかで、書く文字数を決める。
-            // 実測値や設定(ambiguousWidth)を尊重する。
-            int charWidth = MarkdownRenderer.DisplayWidthOf('\u2500');
-            if (charWidth <= 0) charWidth = 1;
-
-            int n = width / charWidth;
-            return n > 0 ? n : 1;
-        }
-
-        /// <summary>罫線の文字列(テストできるよう分離)。</summary>
-        public static string RuleText(int width)
-        {
-            if (width < 1) width = 1;
-            return new string('─', width);
-        }
-
-        /// <summary>入力の前に引く線。</summary>
-        public static void RuleTop()
-        {
-            Dim(RuleText(LineWidth()) + "\n");
-        }
-
-        /// <summary>入力の後に引く線(改行あり)。</summary>
-        public static void RuleBottom()
-        {
-            Dim(RuleText(LineWidth()) + "\n");
-        }
-
-        /// <summary>
-        /// 罫線を改行せずに書く。
-        /// カーソルは罫線の行のまま残るので、ESC[1A で 1 行戻れば
-        /// プロンプト行に戻れる。
-        /// </summary>
-        public static void RuleBottomNoNewline()
-        {
-            Dim(RuleText(LineWidth()));
-        }
-
         public static void Banner(Config cfg, SessionCtx ctx, bool resumed)
         {
             Raw("\n");

@@ -153,7 +153,7 @@ namespace Tau
                 Skip("input and output encodings match (stdin is redirected)");
                 // リダイレクト時でも、コンソール自体が UTF-8 かは分かる。
                 ShowConsoleUtf8();
-                ShowRules();
+                ShowTerminal();
                 return;
             }
 
@@ -168,7 +168,7 @@ namespace Tau
                     + " Japanese input may turn into NUL");
 
             ShowConsoleUtf8();
-            ShowRules();
+            ShowTerminal();
         }
 
         // コンソールが UTF-8(chcp 65001)か、行編集が使えるかを表示する。
@@ -201,27 +201,19 @@ namespace Tau
                 + (LineEditor.Available ? "on (Emacs keys)" : "off (Console.ReadLine)"));
         }
 
-        // 罫線を出すかどうかと、その理由。
-        // 出ない場合は、どこが原因かを切り分けられるようにする。
-        static void ShowRules()
+        // 端末の状態(リダイレクトの有無、Ambiguous 幅)を表示する。
+        static void ShowTerminal()
         {
-            bool outputRedirected = false;
             bool inputRedirected = false;
-            try { outputRedirected = Console.IsOutputRedirected; }
-            catch { }
             try { inputRedirected = Console.IsInputRedirected; }
             catch { }
 
-            bool rules = !outputRedirected;
-
-            Console.WriteLine("    prompt rules: "
-                + (rules ? "on" : "off (output is redirected)"));
             Console.WriteLine("    stdin redirected: "
                 + (inputRedirected ? "yes" : "no"));
 
-            // Ambiguous 幅(罫線・丸数字など)を実測できたか。
+            // Ambiguous 幅(丸数字など)を実測できたか。
             // 古い Windows Terminal では 1 桁で描かれることがあり、
-            // 表や罫線が崩れる。その場合は ambiguousWidth を 1 にすると直る。
+            // 表が崩れる。その場合は ambiguousWidth を 1 にすると直る。
             int amb = MarkdownRenderer.MeasuredAmbiguousWidth();
             if (amb == 1 || amb == 2)
             {
@@ -240,21 +232,8 @@ namespace Tau
                 Console.WriteLine("    ambiguous width: not measured"
                     + " (assumed 2 columns)");
                 Skip("ambiguous width was measured (not available here)");
-                Console.WriteLine("       if rules or tables look off, set"
+                Console.WriteLine("       if tables look off, set"
                     + " `tau --config set ambiguousWidth 1`");
-            }
-
-            // 出力がパイプなら線を引かないのは仕様なので、失敗にはしない。
-            // 画面で出しているのに線が出ない、という相談のときに
-            // どこを見ればよいかを示す。
-            if (rules)
-            {
-                Check(true, "prompt rules are drawn", null);
-            }
-            else
-            {
-                Skip("prompt rules are drawn (output is redirected)");
-                Console.WriteLine("       run tau directly in a console to see the rules");
             }
         }
 
